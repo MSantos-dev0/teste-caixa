@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acerto de CD — Tambasa Atacadista</title>
+  <style>
+    :root {
+      --fundo: #eef3f8;
+      --texto: #14293d;
+      --muted: #5d7185;
+      --borda: #d7e2ed;
+      --azul: #2463eb;
+      --verde: #16855a;
+      --amarelo: #b8770a;
+      --roxo: #6d43c4;
+      --navy: #102a43;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--fundo);
+      color: var(--texto);
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.6;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: 5px;
+      background: linear-gradient(90deg, var(--azul), #0f8b8d, var(--amarelo), var(--verde));
+      z-index: 10;
+    }
+    header {
+      margin-top: 5px;
+      background: linear-gradient(90deg, var(--navy), #164e63);
+      color: #fff;
+      padding: 16px 20px;
+    }
+    .cabecalho-interno {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .marca { font-weight: 700; font-size: 19px; color: #fff; text-decoration: none; }
+    .marca span { color: #7dd3fc; }
+    header a.link {
+      color: #e8f1fa;
+      text-decoration: none;
+      border: 1px solid rgba(255, 255, 255, 0.5);
+      border-radius: 8px;
+      padding: 7px 13px;
+      font-size: 14px;
+    }
+    header a.link:hover { background: #fff; color: var(--navy); }
+    main { max-width: 960px; margin: 0 auto; padding: 34px 20px 50px; }
+    h1 { font-size: 32px; margin: 0 0 6px; color: var(--navy); }
+    .subtitulo { color: var(--muted); margin: 0 0 26px; }
+    .selo {
+      display: inline-block;
+      background: #fff0d2;
+      color: #8a5b06;
+      border-radius: 12px;
+      padding: 4px 12px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .cartao {
+      background: #fff;
+      border: 1px solid var(--borda);
+      border-top: 4px solid var(--borda);
+      border-radius: 14px;
+      padding: 24px;
+      margin-bottom: 18px;
+      box-shadow: 0 5px 16px rgba(16, 42, 67, 0.06);
+    }
+    .cartao.azul { border-top-color: var(--azul); }
+    .cartao.amarelo { border-top-color: var(--amarelo); }
+    .cartao.verde { border-top-color: var(--verde); }
+    .cartao.roxo { border-top-color: var(--roxo); }
+    h2 { font-size: 20px; margin: 0 0 10px; color: #1d3a54; }
+    code, pre {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 15px;
+    }
+    pre {
+      background: #eef3f8;
+      border: 1px solid var(--borda);
+      border-radius: 8px;
+      padding: 14px;
+      overflow-x: auto;
+    }
+    .aviso {
+      background: #fff6e4;
+      border-left: 4px solid var(--amarelo);
+      color: #8a5b06;
+      border-radius: 8px;
+      padding: 13px 15px;
+    }
+    ul { margin: 8px 0 0; padding-left: 22px; }
+    footer {
+      background: var(--navy);
+      color: #c7d7e8;
+      text-align: center;
+      font-size: 13px;
+      padding: 22px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="cabecalho-interno">
+      <div class="marca"><span>Acerto</span> de CD</div>
+      <a class="link" href="https://github.com/MSantos-dev0/teste-caixa">Ver código no GitHub</a>
+    </div>
+  </header>
+
+  <main>
+    <h1>Sistema Web de Acerto de CD</h1>
+    <p class="subtitulo">Tambasa Atacadista · <span class="selo">Em desenvolvimento</span></p>
+
+    <section class="cartao azul">
+      <h2>O que é</h2>
+      <p>
+        Sistema interno para centralizar o controle dos pacotes enviados aos Centros de
+        Distribuição: cadastro pelo número do pacote, distribuição entre acertadores,
+        registro do motivo de uma pendência, passagem para o caixa e fechamento manual.
+      </p>
+    </section>
+
+    <section class="cartao amarelo">
+      <h2>Importante sobre esta página</h2>
+      <p class="aviso">
+        O GitHub Pages publica apenas páginas estáticas. Ele <strong>não executa</strong> o
+        sistema: não há login, banco de dados nem regras de negócio funcionando aqui.
+        Esta página é apenas a vitrine do projeto.
+      </p>
+    </section>
+
+    <section class="cartao verde">
+      <h2>Como executar o sistema de verdade</h2>
+      <p>Baixe o repositório e, na pasta do projeto, execute:</p>
+      <pre>node src/seed.js
+npm start</pre>
+      <p>Depois abra <code>http://localhost:3000</code> no navegador.</p>
+      <p class="subtitulo" style="margin:12px 0 0">
+        O primeiro comando cria os usuários iniciais e gera senhas locais. O segundo inicia o servidor.
+      </p>
+    </section>
+
+    <section class="cartao roxo">
+      <h2>Funções já implementadas</h2>
+      <ul>
+        <li>Login com dois perfis: administrador e acertador;</li>
+        <li>Cadastro rápido de pacote pelo número;</li>
+        <li>Designação e troca de acertador;</li>
+        <li>Observação sobre o motivo de o pacote não ter sido passado;</li>
+        <li>Botão “Passado para o caixa” com conferência da pendência;</li>
+        <li>Devolução para aberto e fechamento manual pelo administrador;</li>
+        <li>Histórico das alterações.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>Acerto de CD · Tambasa Atacadista · uso interno</footer>
+</body>
+</html>
