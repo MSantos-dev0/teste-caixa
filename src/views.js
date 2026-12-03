@@ -1,0 +1,469 @@
+const { esc } = require('./seguranca');
+
+const ESTADOS = {
+  aberto: { nome: 'Aberto', classe: 'azul' },
+  aguardando_fechamento: { nome: 'Aguardando fechamento', classe: 'amarelo' },
+  fechado: { nome: 'Fechado', classe: 'verde' }
+};
+
+const ACOES = {
+  pacote_criado: 'Pacote cadastrado',
+  pacote_atribuido: 'Pacote designado',
+  responsavel_alterado: 'Responsável alterado',
+  observacao_criada: 'Observação registrada',
+  observacao_atualizada: 'Observação atualizada',
+  observacao_resolvida: 'Pendência resolvida',
+  observacao_reaberta: 'Observação reaberta',
+  passado_caixa: 'Passado para o caixa',
+  devolvido: 'Devolvido para Aberto',
+  pacote_fechado: 'Pacote fechado',
+  senha_alterada: 'Senha alterada',
+  usuario_criado: 'Usuário criado',
+  usuario_alterado: 'Situação do usuário alterada'
+};
+
+function mensagem(tipo, texto) {
+  if (!texto) return '';
+  return `<div class="aviso aviso-${tipo}">${esc(texto)}</div>`;
+}
+
+function seloEstado(estado) {
+  const info = ESTADOS[estado] || { nome: estado, classe: 'neutro' };
+  return `<span class="selo ${info.classe}">${esc(info.nome)}</span>`;
+}
+
+function layout(titulo, sessao, conteudo) {
+  let menu = '';
+
+  if (sessao) {
+    const itens = sessao.perfil === 'administrador'
+      ? '<a href="/">Painel</a><a href="/admin/pacotes">Pacotes</a><a href="/admin/usuarios">Usuários</a>'
+      : '<a href="/">Meus pacotes</a>';
+
+    const seloPerfil = sessao.perfil === 'administrador'
+      ? '<span class="perfil perfil-admin">Administrador</span>'
+      : '<span class="perfil perfil-acertador">Acertador</span>';
+
+    menu = `
+      <header class="barra">
+        <div class="barra-interna">
+          <a class="marca" href="/"><span class="marca-destaque">Acerto</span> de CD</a>
+          <nav>${itens}</nav>
+          <div class="barra-direita">
+            ${seloPerfil}
+            <span class="usuario">${esc(sessao.nome)}</span>
+            <form method="post" action="/logout" class="form-inline">
+              <input type="hidden" name="csrf" value="${esc(sessao.csrf_token)}">
+              <button type="submit" class="botao-sair">Sair</button>
+            </form>
+          </div>
+        </div>
+      </header>`;
+  }
+
+  return `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${esc(titulo)} — Acerto de CD</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+${menu}
+<main class="container">
+${conteudo}
+</main>
+<footer>Acerto de CD · Tambasa Atacadista · uso interno</footer>
+<script src="/static/app.js" defer></script>
+</body>
+</html>`;
+}
+
+function loginPage(csrf, erro) {
+  return layout('Entrar', null, `
+    <section class="cartao central cartao-azul">
+      <h1>Acerto de CD</h1>
+      <p class="subtitulo">Sistema interno — Tambasa Atacadista</p>
+      ${mensagem('erro', erro)}
+      <form method="post" action="/login">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <label for="login">Usuário</label>
+        <input id="login" name="login" type="text" required autocomplete="username" autofocus>
+        <label for="senha">Senha</label>
+        <input id="senha" name="senha" type="password" required autocomplete="current-password">
+        <button type="button" class="botao-link" data-senha-toggle="senha" aria-pressed="false">Mostrar senha</button>
+        <button class="botao primario largo" type="submit">Entrar</button>
+      </form>
+      <p class="ajuda">Em caso de problema com o acesso, procure o administrador do setor.</p>
+    </section>`);
+}
+
+function adminHome(sessao, contadores) {
+  const cartoes = [
+    ['Abertos', contadores.abertos, 'azul'],
+    ['Aguardando fechamento', contadores.aguardando, 'amarelo'],
+    ['Fechados', contadores.fechados, 'verde'],
+    ['Sem responsável', contadores.semResponsavel, 'neutro']
+  ].map(([titulo, valor, cor]) => `
+    <div class="cartao-contador ${cor}">
+      <span class="rotulo">${esc(titulo)}</span>
+      <strong>${valor}</strong>
+    </div>`).join('');
+
+  return layout('Painel', sessao, `
+    <h1>Painel administrativo</h1>
+    <p class="subtitulo">Olá, ${esc(sessao.nome)}. Acompanhe os pacotes do setor.</p>
+    <div class="grade-contadores">${cartoes}</div>
+    <section class="cartao cartao-azul">
+      <h2>Pacotes</h2>
+      <p>Abra um pacote pelo número ou consulte a lista completa.</p>
+      <div class="acoes">
+        <a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>
+        <a class="botao secundario" href="/admin/pacotes">Ver todos os pacotes</a>
+        <a class="botao roxo" href="/admin/usuarios">Usuários</a>
+      </div>
+    </section>`);
+}
+
+function acertadorHome(sessao, pacotes) {
+  function secao(titulo, estado, id) {
+    const itens = pacotes.filter(p => p.estado === estado);
+    if (itens.length === 0) {
+      return `<h2>${titulo}</h2><p class="vazio">Nenhum pacote nesta situação.</p>`;
+    }
+    const linhas = itens.map(p => `<tr>
+      <td><strong>${esc(p.numero)}</strong></td>
+      <td>${esc(p.cd)}</td>
+      <td>${seloEstado(p.estado)}</td>
+      <td><a class="botao-link" href="/pacotes/${p.id}">Abrir</a></td>
+    </tr>`).join('');
+    return `<h2>${titulo}</h2><table id="${id}">
+      <thead><tr><th>Pacote</th><th>CD</th><th>Situação</th><th>Ação</th></tr></thead>
+      <tbody>${linhas}</tbody>
+    </table>`;
+  }
+
+  return layout('Meus pacotes', sessao, `
+    <h1>Meus pacotes</h1>
+    <p class="subtitulo">Olá, ${esc(sessao.nome)}. Aqui aparecem somente os pacotes designados para você.</p>
+    <section class="cartao cartao-verde">
+      <label for="filtro-meus">Buscar nos meus pacotes</label>
+      <input id="filtro-meus" type="text" data-filtro-tabela="tabela-meus-abertos tabela-meus-aguardando tabela-meus-fechados" placeholder="Número ou CD">
+      ${secao('Abertos', 'aberto', 'tabela-meus-abertos')}
+      ${secao('Aguardando fechamento', 'aguardando_fechamento', 'tabela-meus-aguardando')}
+      ${secao('Fechados', 'fechado', 'tabela-meus-fechados')}
+    </section>`);
+}
+
+function novoPacotePage(sessao, numero, csrf, erro, etapa) {
+  const primeiraEtapa = `
+    <form method="post" action="/admin/pacotes/buscar">
+      <input type="hidden" name="csrf" value="${esc(csrf)}">
+      <label for="numero">Número do pacote</label>
+      <input id="numero" name="numero" type="text" required autocomplete="off" autofocus>
+      <div id="status-busca" class="status-busca"></div>
+      <p class="ajuda">Digite somente o número. O sistema procura o pacote enquanto você digita.</p>
+      <button class="botao primario" type="submit">Buscar</button>
+    </form>`;
+
+  const segundaEtapa = `
+    <div class="aviso aviso-atencao">Não encontramos o pacote <strong>${esc(numero)}</strong>. Preencha o CD abaixo.</div>
+    <form method="post" action="/admin/pacotes">
+      <input type="hidden" name="csrf" value="${esc(csrf)}">
+      <input type="hidden" name="numero" value="${esc(numero)}">
+      <label for="cd">CD</label>
+      <input id="cd" name="cd" type="text" required autocomplete="off" autofocus>
+      <button class="botao primario" type="submit">Salvar pacote</button>
+    </form>
+    <p><a class="botao-link" href="/admin/pacotes/novo">Buscar outro número</a></p>`;
+
+  return layout('Novo pacote', sessao, `
+    <section class="cartao central cartao-azul">
+      <h1>Novo pacote</h1>
+      ${mensagem('erro', erro)}
+      ${etapa === 2 ? segundaEtapa : primeiraEtapa}
+    </section>`);
+}
+
+function pacotesPage(sessao, pacotes, filtro) {
+  const filtros = [
+    ['todos', 'Todos'],
+    ['abertos', 'Abertos'],
+    ['aguardando', 'Aguardando fechamento'],
+    ['fechados', 'Fechados'],
+    ['sem_responsavel', 'Sem responsável']
+  ];
+
+  const abas = filtros.map(([chave, nome]) =>
+    `<a class="aba ${filtro === chave ? 'ativa' : ''}" href="/admin/pacotes?filtro=${chave}">${nome}</a>`
+  ).join('');
+
+  const linhas = pacotes.map(p => `<tr>
+    <td><strong>${esc(p.numero)}</strong></td>
+    <td>${esc(p.cd)}</td>
+    <td>${seloEstado(p.estado)}</td>
+    <td>${p.responsavel ? esc(p.responsavel) : '<span class="ajuda">Sem responsável</span>'}</td>
+    <td><a class="botao-link" href="/admin/pacotes/${p.id}">Ver</a></td>
+  </tr>`).join('');
+
+  return layout('Pacotes', sessao, `
+    <h1>Pacotes</h1>
+    <p class="subtitulo">Todos os pacotes cadastrados no setor.</p>
+    <div class="abas">${abas}</div>
+    <section class="cartao cartao-azul">
+      <label for="filtro-rapido">Buscar na lista</label>
+      <input id="filtro-rapido" type="text" data-filtro-tabela="tabela-pacotes" placeholder="Pacote, CD, responsável ou situação">
+      <table id="tabela-pacotes">
+        <thead><tr><th>Pacote</th><th>CD</th><th>Situação</th><th>Responsável</th><th>Ação</th></tr></thead>
+        <tbody>${linhas || '<tr><td colspan="5">Nenhum pacote nesta lista.</td></tr>'}</tbody>
+      </table>
+    </section>
+    <a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>`);
+}
+
+function pacotePage(sessao, pacote, atribuicao, acertadores, observacao, historico, csrf, aviso, erro) {
+  const opcoes = acertadores.map(a =>
+    `<option value="${a.id}" ${atribuicao && atribuicao.usuario_id === a.id ? 'selected' : ''}>${esc(a.nome)}</option>`
+  ).join('');
+
+  const historicoLinhas = historico.map(h => `<tr>
+    <td>${esc(h.criado_em)}</td>
+    <td>${esc(ACOES[h.acao] || h.acao)}</td>
+    <td>${esc(h.usuario)}</td>
+    <td>${esc(h.detalhes || '')}</td>
+  </tr>`).join('');
+
+  return layout('Pacote ' + pacote.numero, sessao, `
+    <h1>Pacote ${esc(pacote.numero)}</h1>
+    <p class="subtitulo">${seloEstado(pacote.estado)} &nbsp; CD: <strong>${esc(pacote.cd)}</strong></p>
+    ${mensagem('ok', aviso)}
+    ${mensagem('erro', erro)}
+
+    <section class="cartao cartao-azul">
+      <h2>Responsável</h2>
+      <p>${atribuicao
+        ? `<strong>${esc(atribuicao.nome)}</strong> — designado em ${esc(atribuicao.criado_em)}`
+        : '<span class="vazio">Este pacote ainda não tem responsável.</span>'}</p>
+      <form method="post" action="/admin/pacotes/${pacote.id}/atribuir" ${atribuicao ? 'data-confirmar="Alterar o responsável por este pacote?"' : ''}>
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <label for="acertador">Acertador</label>
+        <select id="acertador" name="usuario_id" required>
+          <option value="">Selecione um acertador</option>
+          ${opcoes}
+        </select>
+        <button class="botao primario" type="submit">${atribuicao ? 'Alterar responsável' : 'Designar acertador'}</button>
+      </form>
+      ${acertadores.length === 0
+        ? '<p class="aviso aviso-atencao">Não há acertadores ativos cadastrados. Crie um usuário com perfil Acertador.</p>'
+        : ''}
+    </section>
+
+    <section class="cartao cartao-amarelo">
+      <h2>Observação do acertador</h2>
+      ${observacao ? `
+        <p class="obs-texto">${esc(observacao.texto)}</p>
+        <p class="ajuda">Situação: ${observacao.situacao === 'resolvida' ? 'Resolvida' : 'Em aberto'} · por ${esc(observacao.usuario_nome)} · ${esc(observacao.criado_em)}</p>
+        ${observacao.resolvida_em ? `<p class="ajuda">Resolvida em ${esc(observacao.resolvida_em)}</p>` : ''}
+      ` : '<p class="vazio">Nenhuma observação registrada.</p>'}
+    </section>
+
+    ${pacote.estado === 'aguardando_fechamento' ? `
+    <section class="cartao cartao-verde">
+      <h2>Fechamento</h2>
+      <div class="acoes">
+        <form method="post" action="/admin/pacotes/${pacote.id}/devolver" data-confirmar="Devolver este pacote para Aberto?">
+          <input type="hidden" name="csrf" value="${esc(csrf)}">
+          <label for="motivo-devolucao">Motivo da devolução</label>
+          <input id="motivo-devolucao" name="motivo" type="text" required>
+          <button class="botao aviso-botao" type="submit">Devolver para Aberto</button>
+        </form>
+        <form method="post" action="/admin/pacotes/${pacote.id}/fechar" data-confirmar="Fechar este pacote? Ele não poderá ser reaberto.">
+          <input type="hidden" name="csrf" value="${esc(csrf)}">
+          <button class="botao sucesso" type="submit">Fechar pacote</button>
+        </form>
+      </div>
+    </section>` : ''}
+
+    <section class="cartao cartao-neutro">
+      <h2>Histórico</h2>
+      <table>
+        <thead><tr><th>Data</th><th>O que aconteceu</th><th>Quem</th><th>Detalhes</th></tr></thead>
+        <tbody>${historicoLinhas || '<tr><td colspan="4">Nenhuma alteração registrada.</td></tr>'}</tbody>
+      </table>
+    </section>
+    <a class="botao secundario" href="/admin/pacotes">Voltar para pacotes</a>`);
+}
+
+function pacoteAcertadorPage(sessao, pacote, observacao, historico, csrf, aviso, erro) {
+  const observacaoAberta = observacao && observacao.situacao === 'em_aberto';
+  const textoAtual = observacaoAberta ? observacao.texto : '';
+  const podeEditar = !!observacaoAberta && pacote.estado === 'aberto';
+
+  const historicoLinhas = historico.map(h => `<tr>
+    <td>${esc(h.criado_em)}</td>
+    <td>${esc(ACOES[h.acao] || h.acao)}</td>
+    <td>${esc(h.usuario)}</td>
+    <td>${esc(h.detalhes || '')}</td>
+  </tr>`).join('');
+
+  return layout('Pacote ' + pacote.numero, sessao, `
+    <h1>Pacote ${esc(pacote.numero)}</h1>
+    <p class="subtitulo">${seloEstado(pacote.estado)} &nbsp; CD: <strong>${esc(pacote.cd)}</strong></p>
+    ${mensagem('ok', aviso)}
+    ${mensagem('erro', erro)}
+
+    <section class="cartao cartao-amarelo">
+      <h2>Por que não foi passado?</h2>
+      ${podeEditar ? `
+        <form method="post" action="/pacotes/${pacote.id}/observacao">
+          <input type="hidden" name="csrf" value="${esc(csrf)}">
+          <label for="texto-observacao">Observação</label>
+          <textarea id="texto-observacao" name="texto" rows="4" placeholder="Explique o que falta para passar o pacote.">${esc(textoAtual)}</textarea>
+          <div id="contador-observacao" class="contador"></div>
+          <button class="botao primario" type="submit">Salvar observação</button>
+        </form>` : `
+        <p class="obs-texto">${observacao ? esc(observacao.texto) : 'Nenhuma observação registrada.'}</p>
+        ${observacao && observacao.situacao === 'resolvida'
+          ? '<p class="ajuda">Esta observação foi resolvida e não pode mais ser editada.</p>'
+          : ''}
+        ${pacote.estado !== 'aberto'
+          ? '<p class="ajuda">Este pacote não está mais aberto.</p>'
+          : '<p class="ajuda">Para explicar um motivo, registre uma observação antes de passar o pacote.</p>'}`}
+    </section>
+
+    ${pacote.estado === 'aberto' ? `
+    <section class="cartao cartao-verde">
+      <h2>Passar para o caixa</h2>
+      <form id="form-passar" method="post" action="/pacotes/${pacote.id}/passar">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <input id="confirmacao-passar" type="hidden" name="confirmacao" value="">
+        <button class="botao primario" type="submit" data-passar="${observacaoAberta ? 'com-observacao' : 'sem-observacao'}">Passado para o caixa</button>
+      </form>
+      <div id="modal-passar" class="modal-fundo" hidden>
+        <div class="modal-caixa">
+          <h2>A pendência foi resolvida?</h2>
+          <p>${esc(observacao ? observacao.texto : '')}</p>
+          <div class="modal-acoes">
+            <button type="button" class="botao sucesso" data-modal-sim>Sim, resolver</button>
+            <button type="button" class="botao secundario" data-modal-fechar>Não, voltar</button>
+          </div>
+        </div>
+      </div>
+    </section>` : `
+    <p class="aviso aviso-ok">Pacote ${pacote.estado === 'fechado' ? 'fechado' : 'aguardando fechamento pelo administrador'}.</p>`}
+
+    <section class="cartao cartao-neutro">
+      <h2>Histórico</h2>
+      <table>
+        <thead><tr><th>Data</th><th>O que aconteceu</th><th>Quem</th><th>Detalhes</th></tr></thead>
+        <tbody>${historicoLinhas || '<tr><td colspan="4">Nenhuma alteração registrada.</td></tr>'}</tbody>
+      </table>
+    </section>
+    <a class="botao secundario" href="/">Voltar para meus pacotes</a>`);
+}
+
+function usuariosPage(sessao, usuarios, csrf, aviso, erro) {
+  const linhas = usuarios.map(u => {
+    const perfil = u.perfil === 'administrador' ? 'Administrador' : 'Acertador';
+    const situacao = u.ativo ? 'Ativo' : 'Inativo';
+    const podeAlterar = u.id !== sessao.usuario_id;
+    const acao = podeAlterar
+      ? `<form method="post" action="/admin/usuarios/${u.id}/situacao" class="form-inline">
+           <input type="hidden" name="csrf" value="${esc(csrf)}">
+           <button type="submit" class="botao-link" ${u.ativo ? 'data-confirmar="Desativar este usuário?"' : ''}>${u.ativo ? 'Desativar' : 'Ativar'}</button>
+         </form>`
+      : '<span class="ajuda">Sua conta</span>';
+
+    return `<tr>
+      <td>${esc(u.nome)}</td>
+      <td>${esc(u.login)}</td>
+      <td><span class="selo ${u.perfil === 'administrador' ? 'roxo' : 'azul'}">${perfil}</span></td>
+      <td><span class="selo ${u.ativo ? 'verde' : 'neutro'}">${situacao}</span></td>
+      <td>${acao}</td>
+    </tr>`;
+  }).join('');
+
+  return layout('Usuários', sessao, `
+    <h1>Usuários</h1>
+    <p class="subtitulo">Cadastre e controle o acesso das pessoas do setor.</p>
+    ${mensagem('ok', aviso)}
+    ${mensagem('erro', erro)}
+    <section class="cartao cartao-roxo">
+      <table>
+        <thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th>Situação</th><th>Ação</th></tr></thead>
+        <tbody>${linhas || '<tr><td colspan="5">Nenhum usuário cadastrado.</td></tr>'}</tbody>
+      </table>
+    </section>
+    <section class="cartao cartao-roxo">
+      <h2>Novo usuário</h2>
+      <form method="post" action="/admin/usuarios">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <label for="nome">Nome</label>
+        <input id="nome" name="nome" type="text" required minlength="3">
+        <label for="novo-login">Usuário</label>
+        <input id="novo-login" name="login" type="text" required minlength="3">
+        <label for="perfil">Perfil</label>
+        <select id="perfil" name="perfil">
+          <option value="acertador">Acertador</option>
+          <option value="administrador">Administrador</option>
+        </select>
+        <p class="ajuda">A senha será gerada automaticamente e mostrada uma única vez.</p>
+        <button class="botao primario" type="submit">Criar usuário</button>
+      </form>
+    </section>`);
+}
+
+function usuarioCriadoPage(sessao, usuario, senha) {
+  return layout('Usuário criado', sessao, `
+    <section class="cartao central cartao-verde">
+      <h1>Usuário criado</h1>
+      ${mensagem('ok', `${usuario.nome} já pode entrar no sistema.`)}
+      <h2>Senha provisória</h2>
+      <p class="senha-unica">${esc(senha)}</p>
+      <p class="aviso aviso-atencao">Copie esta senha agora. Ela não será mostrada novamente. O usuário será obrigado a trocá-la no primeiro acesso.</p>
+      <a class="botao primario" href="/admin/usuarios">Voltar para usuários</a>
+    </section>`);
+}
+
+function trocarSenhaPage(sessao, csrf, erro) {
+  return layout('Trocar senha', sessao, `
+    <section class="cartao central cartao-roxo">
+      <h1>Trocar senha</h1>
+      <p class="subtitulo">Por segurança, escolha uma nova senha antes de continuar.</p>
+      ${mensagem('erro', erro)}
+      <form method="post" action="/trocar-senha">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <label for="senha-nova">Nova senha</label>
+        <input id="senha-nova" name="senha" type="password" required minlength="8" autocomplete="new-password">
+        <button type="button" class="botao-link" data-senha-toggle="senha-nova" aria-pressed="false">Mostrar senha</button>
+        <label for="senha-confirma">Repetir senha</label>
+        <input id="senha-confirma" name="confirmacao" type="password" required minlength="8" autocomplete="new-password">
+        <button type="button" class="botao-link" data-senha-toggle="senha-confirma" aria-pressed="false">Mostrar senha</button>
+        <button class="botao primario largo" type="submit">Salvar senha</button>
+      </form>
+    </section>`);
+}
+
+function erroPage(sessao, codigo, titulo, texto) {
+  return layout(titulo, sessao, `
+    <section class="cartao central cartao-vermelho">
+      <h1>${esc(codigo)} — ${esc(titulo)}</h1>
+      ${mensagem('erro', texto)}
+      <a class="botao secundario" href="${sessao ? '/' : '/login'}">Voltar</a>
+    </section>`);
+}
+
+module.exports = {
+  loginPage,
+  adminHome,
+  acertadorHome,
+  novoPacotePage,
+  pacotesPage,
+  pacotePage,
+  pacoteAcertadorPage,
+  usuariosPage,
+  usuarioCriadoPage,
+  trocarSenhaPage,
+  erroPage
+};

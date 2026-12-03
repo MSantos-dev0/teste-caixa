@@ -1,0 +1,9 @@
+# Dados locais e credenciais — nunca enviar ao repositório
+storage/
+
+# Dependências e arquivos gerados
+node_modules/
+*.log
+.env
+.DS_Store
+Thumbs.db
