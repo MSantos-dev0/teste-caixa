@@ -72,6 +72,7 @@ A única regra que vale para **todos** os administradores, sem exceção, é nã
 - Observação marcada como resolvida, com data e quem confirmou.
 - Devolução para Aberto somente pelo administrador e com motivo; a observação volta a ficar editável.
 - Fechamento manual pelo administrador. Pacote fechado não volta: a trava também existe no banco.
+- Exclusão de pacote pelo administrador, com motivo obrigatório. O pacote sai das listas e das contagens, mas dados e histórico são preservados e podem ser restaurados pela aba "Excluídos".
 - Busca instantânea nas listas, consulta do número enquanto digita e mostrar/ocultar senha.
 
 ## Visual
@@ -94,7 +95,8 @@ Regras gravadas no próprio banco:
 - um pacote fechado não pode voltar a outro estado;
 - o histórico não pode ser editado nem apagado;
 - só uma atribuição ativa por pacote;
-- só uma observação em aberto por pacote.
+- só uma observação em aberto por pacote;
+- pacote excluído fica marcado, mas não apaga nada do histórico.
 
 ## Segurança
 

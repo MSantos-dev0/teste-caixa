@@ -175,13 +175,14 @@ const servidor = http.createServer(async (req, res) => {
 
       if (sess.perfil === 'administrador') {
         const contadores = {
-          abertos: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aberto'").get().n,
-          aguardando: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aguardando_fechamento'").get().n,
-          fechados: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado'").get().n,
+          abertos: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aberto' AND excluido = 0").get().n,
+          aguardando: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aguardando_fechamento' AND excluido = 0").get().n,
+          fechados: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0").get().n,
           semResponsavel: db.prepare(`
             SELECT COUNT(*) AS n
               FROM pacotes p
-             WHERE NOT EXISTS (
+             WHERE p.excluido = 0
+               AND NOT EXISTS (
                    SELECT 1 FROM atribuicoes a
                     WHERE a.pacote_id = p.id AND a.ativo = 1
              )
@@ -347,7 +348,7 @@ const servidor = http.createServer(async (req, res) => {
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) erro = 'Sessão expirada. Entre novamente.';
       else if (!numero) erro = 'Informe o número do pacote.';
       else if (!cd) erro = 'Informe o CD.';
-      else if (pacotesMod.buscarPorNumero(numero)) erro = 'Esse pacote já está cadastrado.';
+      else if (pacotesMod.buscarPorNumero(numero, true)) erro = 'Esse pacote já está cadastrado. Se ele estiver excluído, restaure-o pela lista de Excluídos.';
 
       if (erro) {
         return enviar(res, 400, views.novoPacotePage(sess, numero, sess.csrf_token, erro, 2));
@@ -446,6 +447,50 @@ const servidor = http.createServer(async (req, res) => {
         `Pacote fechado manualmente por ${sess.nome}.`);
       return redirecionar(res,
         `/admin/pacotes/${pacoteId}?aviso=${encodeURIComponent('Pacote fechado.')}`);
+    }
+
+    const excluir = caminho.match(/^\/admin\/pacotes\/(\d+)\/excluir$/);
+    if (excluir && req.method === 'POST') {
+      const pacoteId = Number(excluir[1]);
+      const dados = await formulario(req);
+      if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
+        return renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
+      }
+      const motivo = String(dados.motivo || '').trim();
+      if (!motivo) return renderPacote(pacoteId, null, 'Informe o motivo da exclusão.', 400);
+
+      let resultado;
+      try {
+        resultado = pacotesMod.excluirPacote(pacoteId, sess.usuario_id, motivo);
+      } catch (erro) {
+        return renderPacote(pacoteId, null, erro.message, 500);
+      }
+      if (!resultado.ok) return renderPacote(pacoteId, null, resultado.motivo, 400);
+
+      registrar(sess.usuario_id, pacoteId, 'pacote_excluido', `Motivo: ${motivo}`);
+      return redirecionar(res,
+        `/admin/pacotes/${pacoteId}?aviso=${encodeURIComponent('Pacote excluído.')}`);
+    }
+
+    const restaurar = caminho.match(/^\/admin\/pacotes\/(\d+)\/restaurar$/);
+    if (restaurar && req.method === 'POST') {
+      const pacoteId = Number(restaurar[1]);
+      const dados = await formulario(req);
+      if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
+        return renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
+      }
+
+      let resultado;
+      try {
+        resultado = pacotesMod.restaurarPacote(pacoteId);
+      } catch (erro) {
+        return renderPacote(pacoteId, null, erro.message, 500);
+      }
+      if (!resultado.ok) return renderPacote(pacoteId, null, resultado.motivo, 400);
+
+      registrar(sess.usuario_id, pacoteId, 'pacote_restaurado', 'Pacote restaurado pelo administrador.');
+      return redirecionar(res,
+        `/admin/pacotes/${pacoteId}?aviso=${encodeURIComponent('Pacote restaurado.')}`);
     }
 
     // ---------- Area do acertador ----------

@@ -81,6 +81,7 @@ function reabrirObservacao(pacoteId) {
 function passarParaCaixa(pacoteId, usuarioId, confirmacao) {
   const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
   if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
+  if (pacote.excluido) return { ok: false, motivo: 'Este pacote está excluído.' };
   if (pacote.estado !== 'aberto') return { ok: false, motivo: 'Este pacote não está aberto.' };
 
   const observacao = observacaoEmAberta(pacoteId);
@@ -118,6 +119,7 @@ function passarParaCaixa(pacoteId, usuarioId, confirmacao) {
 function devolverParaAberto(pacoteId) {
   const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
   if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
+  if (pacote.excluido) return { ok: false, motivo: 'Este pacote está excluído.' };
   if (pacote.estado !== 'aguardando_fechamento') {
     return { ok: false, motivo: 'Só é possível devolver um pacote que está aguardando fechamento.' };
   }
@@ -142,6 +144,7 @@ function devolverParaAberto(pacoteId) {
 function fecharPacote(pacoteId, usuarioId) {
   const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
   if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
+  if (pacote.excluido) return { ok: false, motivo: 'Este pacote está excluído.' };
   if (pacote.estado !== 'aguardando_fechamento') {
     return { ok: false, motivo: 'Só é possível fechar um pacote que está aguardando fechamento.' };
   }

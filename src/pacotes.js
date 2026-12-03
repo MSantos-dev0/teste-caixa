@@ -1,21 +1,25 @@
 const { db } = require('./db');
 
 const FILTROS = {
-  todos: '',
-  abertos: "WHERE p.estado = 'aberto'",
-  aguardando: "WHERE p.estado = 'aguardando_fechamento'",
-  fechados: "WHERE p.estado = 'fechado'",
+  todos: null,
+  abertos: "p.estado = 'aberto'",
+  aguardando: "p.estado = 'aguardando_fechamento'",
+  fechados: "p.estado = 'fechado'",
   sem_responsavel: `
-    WHERE NOT EXISTS (
+    NOT EXISTS (
       SELECT 1 FROM atribuicoes a
        WHERE a.pacote_id = p.id AND a.ativo = 1
-    )`
+    )`,
+  excluidos: 'p.excluido = 1'
 };
 
 function listarPacotes(filtro = 'todos') {
-  const where = FILTROS[filtro] ?? FILTROS.todos;
+  const condicoes = [filtro === 'excluidos' ? 'p.excluido = 1' : 'p.excluido = 0'];
+  const extra = FILTROS[filtro];
+  if (extra && filtro !== 'excluidos') condicoes.push(extra);
+
   return db.prepare(`
-    SELECT p.id, p.numero, p.cd, p.estado,
+    SELECT p.id, p.numero, p.cd, p.estado, p.excluido,
            (
              SELECT u.nome
                FROM atribuicoes a
@@ -23,13 +27,14 @@ function listarPacotes(filtro = 'todos') {
               WHERE a.pacote_id = p.id AND a.ativo = 1
            ) AS responsavel
       FROM pacotes p
-      ${where}
+     WHERE ${condicoes.join(' AND ')}
      ORDER BY p.id DESC
   `).all();
 }
 
-function buscarPorNumero(numero) {
-  return db.prepare('SELECT * FROM pacotes WHERE numero = ?').get(numero);
+function buscarPorNumero(numero, incluirExcluidos = false) {
+  const filtro = incluirExcluidos ? '' : ' AND excluido = 0';
+  return db.prepare(`SELECT * FROM pacotes WHERE numero = ?${filtro}`).get(numero);
 }
 
 function buscarPorId(id) {
@@ -58,7 +63,7 @@ function pacoteDoAcertador(pacoteId, usuarioId) {
     SELECT p.*
       FROM pacotes p
       JOIN atribuicoes a ON a.pacote_id = p.id AND a.ativo = 1
-     WHERE p.id = ? AND a.usuario_id = ?
+     WHERE p.id = ? AND a.usuario_id = ? AND p.excluido = 0
   `).get(pacoteId, usuarioId);
 }
 
@@ -87,7 +92,7 @@ function pacotesDoAcertador(usuarioId) {
     SELECT p.id, p.numero, p.cd, p.estado
       FROM pacotes p
       JOIN atribuicoes a ON a.pacote_id = p.id AND a.ativo = 1
-     WHERE a.usuario_id = ?
+     WHERE a.usuario_id = ? AND p.excluido = 0
      ORDER BY p.id DESC
   `).all(usuarioId);
 }
@@ -123,6 +128,43 @@ function atribuir(pacoteId, usuarioId, atribuidoPor) {
   return { mudou: true, anterior: atual, nome: acertador.nome };
 }
 
+// Exclusão lógica: o pacote sai das listas, mas dados e histórico permanecem.
+function excluirPacote(pacoteId, usuarioId, motivo) {
+  const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
+  if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
+  if (pacote.excluido) return { ok: false, motivo: 'Este pacote já está excluído.' };
+
+  db.prepare(`
+    UPDATE pacotes
+       SET excluido = 1,
+           excluido_em = datetime('now', 'localtime'),
+           excluido_por = ?,
+           motivo_exclusao = ?,
+           atualizado_em = datetime('now', 'localtime')
+     WHERE id = ?
+  `).run(usuarioId, motivo, pacoteId);
+
+  return { ok: true };
+}
+
+function restaurarPacote(pacoteId) {
+  const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
+  if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
+  if (!pacote.excluido) return { ok: false, motivo: 'Este pacote não está excluído.' };
+
+  db.prepare(`
+    UPDATE pacotes
+       SET excluido = 0,
+           excluido_em = NULL,
+           excluido_por = NULL,
+           motivo_exclusao = NULL,
+           atualizado_em = datetime('now', 'localtime')
+     WHERE id = ?
+  `).run(pacoteId);
+
+  return { ok: true };
+}
+
 module.exports = {
   listarPacotes,
   buscarPorNumero,
@@ -133,5 +175,7 @@ module.exports = {
   listarAcertadores,
   historicoDoPacote,
   pacotesDoAcertador,
-  atribuir
+  atribuir,
+  excluirPacote,
+  restaurarPacote
 };

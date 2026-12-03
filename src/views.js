@@ -17,6 +17,8 @@ const ACOES = {
   passado_caixa: 'Passado para o caixa',
   devolvido: 'Devolvido para Aberto',
   pacote_fechado: 'Pacote fechado',
+  pacote_excluido: 'Pacote excluído',
+  pacote_restaurado: 'Pacote restaurado',
   senha_alterada: 'Senha alterada',
   usuario_criado: 'Usuário criado',
   usuario_alterado: 'Situação do usuário alterada'
@@ -192,7 +194,8 @@ function pacotesPage(sessao, pacotes, filtro) {
     ['abertos', 'Abertos'],
     ['aguardando', 'Aguardando fechamento'],
     ['fechados', 'Fechados'],
-    ['sem_responsavel', 'Sem responsável']
+    ['sem_responsavel', 'Sem responsável'],
+    ['excluidos', 'Excluídos']
   ];
 
   const abas = filtros.map(([chave, nome]) =>
@@ -202,7 +205,7 @@ function pacotesPage(sessao, pacotes, filtro) {
   const linhas = pacotes.map(p => `<tr>
     <td><strong>${esc(p.numero)}</strong></td>
     <td>${esc(p.cd)}</td>
-    <td>${seloEstado(p.estado)}</td>
+    <td>${seloEstado(p.estado)} ${p.excluido ? '<span class="selo vermelho">Excluído</span>' : ''}</td>
     <td>${p.responsavel ? esc(p.responsavel) : '<span class="ajuda">Sem responsável</span>'}</td>
     <td><a class="botao-link" href="/admin/pacotes/${p.id}">Ver</a></td>
   </tr>`).join('');
@@ -240,6 +243,16 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, observacao, histori
     ${mensagem('ok', aviso)}
     ${mensagem('erro', erro)}
 
+    ${pacote.excluido ? `
+    <section class="cartao cartao-vermelho">
+      <h2>Pacote excluído</h2>
+      <p class="aviso aviso-erro">Excluído em ${esc(pacote.excluido_em)}. Motivo: ${esc(pacote.motivo_exclusao)}</p>
+      <p>Os dados e o histórico foram preservados. Este pacote não aparece nas listas normais. Quem excluiu está registrado no histórico.</p>
+      <form method="post" action="/admin/pacotes/${pacote.id}/restaurar" data-confirmar="Restaurar este pacote?">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <button class="botao secundario" type="submit">Restaurar pacote</button>
+      </form>
+    </section>` : `
     <section class="cartao cartao-azul">
       <h2>Responsável</h2>
       <p>${atribuicao
@@ -257,7 +270,7 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, observacao, histori
       ${acertadores.length === 0
         ? '<p class="aviso aviso-atencao">Não há acertadores ativos cadastrados. Crie um usuário com perfil Acertador.</p>'
         : ''}
-    </section>
+    </section>`}
 
     <section class="cartao cartao-amarelo">
       <h2>Observação do acertador</h2>
@@ -268,7 +281,7 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, observacao, histori
       ` : '<p class="vazio">Nenhuma observação registrada.</p>'}
     </section>
 
-    ${pacote.estado === 'aguardando_fechamento' ? `
+    ${pacote.estado === 'aguardando_fechamento' && !pacote.excluido ? `
     <section class="cartao cartao-verde">
       <h2>Fechamento</h2>
       <div class="acoes">
@@ -283,6 +296,18 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, observacao, histori
           <button class="botao sucesso" type="submit">Fechar pacote</button>
         </form>
       </div>
+    </section>` : ''}
+
+    ${!pacote.excluido ? `
+    <section class="cartao cartao-vermelho">
+      <h2>Excluir pacote</h2>
+      <p>O pacote sairá das listas e da contagem, mas seus dados e histórico serão preservados.</p>
+      <form method="post" action="/admin/pacotes/${pacote.id}/excluir" data-confirmar="Excluir este pacote? Ele poderá ser restaurado depois.">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <label for="motivo-exclusao">Motivo da exclusão</label>
+        <input id="motivo-exclusao" name="motivo" type="text" required>
+        <button class="botao perigo" type="submit">Excluir pacote</button>
+      </form>
     </section>` : ''}
 
     <section class="cartao cartao-neutro">

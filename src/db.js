@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS pacotes (
   criado_por INTEGER REFERENCES usuarios(id),
   fechado_em TEXT,
   fechado_por INTEGER REFERENCES usuarios(id),
+  excluido INTEGER NOT NULL DEFAULT 0 CHECK (excluido IN (0, 1)),
+  excluido_em TEXT,
+  excluido_por INTEGER REFERENCES usuarios(id),
+  motivo_exclusao TEXT,
   criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   atualizado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
@@ -137,5 +141,16 @@ BEGIN
   SELECT RAISE(ABORT, 'O historico nao pode ser apagado.');
 END;
 `);
+
+// Bancos criados antes da exclusão lógica recebem as colunas novas.
+const colunasPacotes = db.prepare('PRAGMA table_info(pacotes)').all().map(coluna => coluna.name);
+if (!colunasPacotes.includes('excluido')) {
+  db.exec(`
+    ALTER TABLE pacotes ADD COLUMN excluido INTEGER NOT NULL DEFAULT 0 CHECK (excluido IN (0, 1));
+    ALTER TABLE pacotes ADD COLUMN excluido_em TEXT;
+    ALTER TABLE pacotes ADD COLUMN excluido_por INTEGER REFERENCES usuarios(id);
+    ALTER TABLE pacotes ADD COLUMN motivo_exclusao TEXT;
+  `);
+}
 
 module.exports = { db, raiz, pastaStorage };
