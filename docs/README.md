@@ -66,14 +66,14 @@ A única regra que vale para **todos** os administradores, sem exceção, é nã
 - Designação de acertador e troca de responsável, sem apagar a atribuição anterior. A tela de designação mostra **todos os dados do pacote**; observação e histórico ficam somente na tela de Pesquisa, com um atalho para ela.
 - O pacote designado aparece na hora na tela "Meus pacotes" do acertador.
 - Lista de pacotes com filtros: todos, abertos, aguardando, fechados e sem responsável.
-- Pesquisa por número do pacote, CD ou responsável, mostrando todas as informações e o histórico de cada pacote.
+- Pesquisa por número do pacote, CD ou responsável, mostrando todas as informações. O histórico completo fica escondido e aparece somente ao clicar em **"Ver histórico completo"**.
 - Histórico de cada pacote na tela de Pesquisa.
 - Aba "Por que não foi passado?" para o acertador registrar e atualizar a observação.
 - Botão "Passado para o caixa": sem observação passa direto; com observação pergunta se a pendência foi resolvida e barra se a resposta for "não".
 - Observação marcada como resolvida, com data e quem confirmou.
 - Devolução para Aberto somente pelo administrador e com motivo; a observação volta a ficar editável.
 - Fechamento manual pelo administrador. Pacote fechado não volta: a trava também existe no banco.
-- Exclusão **permanente** de pacote pelo administrador, com motivo obrigatório. O pacote, os dados ligados a ele e o histórico daquele pacote são apagados. Não existe restauração; fica apenas um registro global da exclusão para auditoria.
+- Exclusão **permanente** de pacote pelo administrador, sem campo de motivo: aparece apenas uma confirmação perguntando se tem certeza. O pacote, os dados ligados a ele e o histórico daquele pacote são apagados. Não existe restauração; fica apenas um registro global da exclusão para auditoria.
 - Importação de arquivos **CSV** exportados pelo sistema. Por enquanto, somente CSV; Excel pode ser acrescentado depois.
 - Da planilha, usamos somente **Pac**, **Rota** (nome do CD) e **NumPedLib** (relações). As 118 colunas completas são salvas em cópia bruta para uso futuro.
 - Pacote repetido é **atualizado** (CD e relações), sem mexer em responsável, observação, estado nem histórico.

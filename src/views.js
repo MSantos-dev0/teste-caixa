@@ -151,8 +151,8 @@ function loginPage(csrf, erro) {
 
 function adminHome(sessao, contadores) {
   const cartoes = [
-    ['Abertos', contadores.abertos, 'azul'],
-    ['Aguardando fechamento', contadores.aguardando, 'amarelo'],
+    ['Abertos do Acerto', contadores.abertos, 'azul'],
+    ['Aguardando fechamento no caixa', contadores.aguardando, 'amarelo'],
     ['Fechados', contadores.fechados, 'verde'],
     ['Sem responsável', contadores.semResponsavel, 'neutro']
   ].map(([titulo, valor, cor]) => `
@@ -270,11 +270,13 @@ function pesquisarPage(sessao, termo, resultados) {
       <p class="obs-texto">${pacote.observacao_texto
         ? esc(pacote.observacao_texto) + ` <span class="ajuda">(${esc(pacote.observacao_situacao === 'resolvida' ? 'Resolvida' : 'Em aberto')})</span>`
         : 'Nenhuma observação registrada.'}</p>
-      <h3>Histórico</h3>
-      <table>
-        <thead><tr><th>Data</th><th>O que aconteceu</th><th>Quem</th><th>Detalhes</th></tr></thead>
-        <tbody>${historico || '<tr><td colspan="4">Nenhuma alteração registrada.</td></tr>'}</tbody>
-      </table>
+      <details class="historico-detalhes">
+        <summary>Ver histórico completo</summary>
+        <table>
+          <thead><tr><th>Data</th><th>O que aconteceu</th><th>Quem</th><th>Detalhes</th></tr></thead>
+          <tbody>${historico || '<tr><td colspan="4">Nenhuma alteração registrada.</td></tr>'}</tbody>
+        </table>
+      </details>
       <a class="botao secundario" href="/admin/pacotes/${pacote.id}">Abrir detalhe completo</a>
     </section>`;
   }).join('');
@@ -424,10 +426,8 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, csrf, aviso, erro) 
     <section class="cartao cartao-vermelho">
       <h2>Excluir pacote</h2>
       <p class="aviso aviso-erro">A exclusão é <strong>permanente</strong>: o pacote, seus dados e seu histórico serão apagados. Não será possível restaurar.</p>
-      <form method="post" action="/admin/pacotes/${pacote.id}/excluir" data-confirmar="EXCLUIR PERMANENTEMENTE este pacote? Esta ação não pode ser desfeita.">
+      <form method="post" action="/admin/pacotes/${pacote.id}/excluir" data-confirmar="Tem certeza? O pacote será excluído permanentemente e não poderá ser recuperado.">
         <input type="hidden" name="csrf" value="${esc(csrf)}">
-        <label for="motivo-exclusao">Motivo da exclusão</label>
-        <input id="motivo-exclusao" name="motivo" type="text" required>
         <button class="botao perigo" type="submit">Excluir permanentemente</button>
       </form>
     </section>
@@ -440,7 +440,7 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, csrf, aviso, erro) 
 function pacoteAcertadorPage(sessao, pacote, observacao, historico, csrf, aviso, erro) {
   const observacaoAberta = observacao && observacao.situacao === 'em_aberto';
   const textoAtual = observacaoAberta ? observacao.texto : '';
-  const podeEditar = !!observacaoAberta && pacote.estado === 'aberto';
+  const podeEditar = pacote.estado === 'aberto' && (!observacao || observacaoAberta);
 
   const historicoLinhas = historico.map(h => `<tr>
     <td>${esc(h.criado_em)}</td>
@@ -495,13 +495,13 @@ function pacoteAcertadorPage(sessao, pacote, observacao, historico, csrf, aviso,
     </section>` : `
     <p class="aviso aviso-ok">Pacote ${pacote.estado === 'fechado' ? 'fechado' : 'aguardando fechamento pelo administrador'}.</p>`}
 
-    <section class="cartao cartao-neutro">
-      <h2>Histórico</h2>
+    <details class="historico-detalhes">
+      <summary>Ver histórico completo</summary>
       <table>
         <thead><tr><th>Data</th><th>O que aconteceu</th><th>Quem</th><th>Detalhes</th></tr></thead>
         <tbody>${historicoLinhas || '<tr><td colspan="4">Nenhuma alteração registrada.</td></tr>'}</tbody>
       </table>
-    </section>
+    </details>
     <a class="botao secundario" href="/">Voltar para meus pacotes</a>`);
 }
 

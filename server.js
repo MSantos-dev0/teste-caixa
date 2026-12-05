@@ -579,12 +579,13 @@ const servidor = http.createServer(async (req, res) => {
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
         return renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
       }
-      const motivo = String(dados.motivo || '').trim();
-      if (!motivo) return renderPacote(pacoteId, null, 'Informe o motivo da exclusão.', 400);
-
       let resultado;
       try {
-        resultado = pacotesMod.excluirPacotePermanentemente(pacoteId, sess.usuario_id, motivo);
+        resultado = pacotesMod.excluirPacotePermanentemente(
+          pacoteId,
+          sess.usuario_id,
+          'Exclusão permanente solicitada pelo administrador'
+        );
       } catch (erro) {
         return renderPacote(pacoteId, null, erro.message, 500);
       }

@@ -304,6 +304,25 @@ input:focus, select:focus, textarea:focus {
 }
 
 .contador { font-size: 13px; color: var(--muted); text-align: right; }
+
+.historico-detalhes { margin-top: 18px; }
+
+.historico-detalhes summary {
+  display: inline-block;
+  background: #22334f;
+  color: #e2ebf7;
+  border-radius: 8px;
+  padding: 9px 14px;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.historico-detalhes summary::-webkit-details-marker { display: none; }
+.historico-detalhes summary::after { content: " ▾"; }
+.historico-detalhes[open] summary::after { content: " ▴"; }
+.historico-detalhes table { margin-top: 12px; }
 .senha-unica {
   font-family: Consolas, "Courier New", monospace;
   font-size: 21px;
