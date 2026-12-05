@@ -1,0 +1,164 @@
+# AGENTS.md — Instruções permanentes do projeto
+
+## 1. O que é este projeto
+
+Sistema web interno do setor **Acerto de CD** da **Tambasa Atacadista**. Ele centraliza o controle dos pacotes enviados aos Centros de Distribuição: cadastro pelo número do pacote, distribuição entre acertadores, registro do motivo de uma pendência, passagem para o caixa, devolução, fechamento e exclusão de pacotes.
+
+O novo sistema é independente da planilha antiga de controle. O GitHub Pages serve apenas uma **página estática de apresentação**; o sistema funcional roda em um servidor Node.js.
+
+## 2. Tecnologias e ferramentas
+
+| Item | Uso |
+|---|---|
+| Node.js 24 | Execução do servidor e do código (sem frameworks externos) |
+| `node:sqlite` | Banco de dados local (`storage/aplicacao.db`) |
+| `node:http` | Servidor HTTP e rotas, escritos à mão em `server.js` |
+| `node:crypto` | Hash de senha (scrypt) e tokens de sessão/CSRF |
+| JavaScript CommonJS (`require`) | Padrão de módulos usado em todo o projeto |
+| HTML + CSS + JavaScript local | Interface. Tema escuro com menu lateral |
+| Git + GitHub | Histórico e armazenamento do código |
+| GitHub Pages | Página pública estática em `index.html` |
+
+**Não há dependências externas.** Não executar `npm install`: o projeto roda apenas com o que já vem no Node.js.
+
+## 3. Estrutura de pastas e arquivos
+
+```
+.
+├── AGENTS.md              # Instruções permanentes (este arquivo)
+├── PROGRESSO.md           # Memória do desenvolvimento
+├── .gitignore             # Ignora storage/, node_modules/, .env e logs
+├── package.json           # Scripts: start (node server.js) e seed
+├── index.html             # Página estática do GitHub Pages
+├── server.js              # Servidor HTTP, rotas, autorização e tratamento de upload
+├── docs/
+│   └── README.md          # Manual de uso (pode ter trechos antigos; AGENTS/PROGRESSO são a referência)
+├── src/
+│   ├── db.js              # Cria o banco, tabelas, índices e migrações simples
+│   ├── seguranca.js       # Hash de senha, tokens, escape de HTML, comparação segura
+│   ├── sessao.js          # Cookies, sessão e validação de CSRF
+│   ├── views.js           # Todas as páginas HTML (funções que retornam strings)
+│   ├── pacotes.js         # Consultas e regras de pacotes, atribuição e exclusão
+│   ├── observacoes.js     # Regras de observação, passagem, devolução e fechamento
+│   ├── importacao.js      # Leitura de CSV, regras automáticas e limpeza dos 5 meses
+│   ├── seed.js            # Cria contas iniciais e gera senhas locais
+│   └── static/
+│       ├── style.css      # Tema escuro, menu lateral, cartões e tabelas
+│       └── app.js         # Melhorias leves: filtro de tabelas/menu, mostrar senha, modal
+└── storage/               # NUNCA versionar
+    ├── aplicacao.db       # Banco de dados
+    ├── credenciais-iniciais.txt
+    └── importacoes/       # Arquivos CSV enviados
+```
+
+## 4. Como executar localmente
+
+No PowerShell, dentro da pasta do projeto:
+
+```
+node src/seed.js
+npm start
+```
+
+Depois abrir `http://localhost:3000`.
+
+- `seed.js` cria as contas iniciais e grava senhas geradas em `storage/credenciais-iniciais.txt`.
+- O arquivo de credenciais **não é servido pelo navegador** e **não vai para o Git**.
+- Trocar a senha no primeiro acesso é obrigatório.
+- Em produção, definir `HTTPS=1` para cookies seguros.
+
+## 5. Como testar
+
+Não existe suíte de testes automatizada versionada. Os testes feitos até agora foram scripts temporários fora do projeto, usando `fetch` do Node para:
+
+- login e troca de senha;
+- criação, designação e pesquisa de pacotes;
+- observação do acertador e botão "Passado para o caixa";
+- devolução, fechamento e exclusão;
+- importação de CSV e limpeza após 5 meses.
+
+Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudança concluída. Conferir também o visual no navegador quando a alteração mexer na interface.
+
+## 6. Padrões de programação
+
+- `server.js` é o único ponto de entrada. Rotas são verificadas no servidor.
+- Toda decisão de permissão é feita no servidor, nunca escondendo apenas botões na tela.
+- `views.js` concentra o HTML; funções recebem dados e devolvem strings.
+- Usar *prepared statements* (`db.prepare(...).run/get/all`) para todo acesso ao banco.
+- Escapar texto vindo do navegador com `esc()` antes de colocar no HTML.
+- Formulários POST usam token CSRF; sempre validar com `sessaoMod.validarCsrf`.
+- Consultas com `LIKE` em SQLite devem usar aspas simples: `'315%'`.
+- Preferir mudanças pequenas e localizadas. Não reescrever módulos sem necessidade.
+- Explicar ao usuário, em linguagem simples, qualquer mudança importante antes de fazê-la.
+
+## 7. Regras e cuidados
+
+- **Nunca** colocar senhas, tokens ou chaves no código ou em documentos versionados.
+- **Nunca** versionar `storage/`.
+- **Não fazer push sem autorização explícita** do usuário.
+- Não executar operações destrutivas do Git (`reset --hard`, `clean -fd`, etc.) sem autorização.
+- Não apagar arquivos ou funcionalidades que já funcionam sem pedir.
+- Pacote **fechado não volta** para outro estado; a trava existe no banco.
+- Exclusão de pacote é **permanente**: apaga pacote, atribuições, observações e histórico daquele pacote. Fica um registro global da exclusão.
+- Na importação, `NumPedLib = 0` e rotas sem "CD" são apagados permanentemente, **exceto** se houver dado manual (responsável, observação ou estado diferente de aberto).
+- A importação aceita somente **CSV** por enquanto.
+- NetTerm **não tem integração automática**. Não fazer consultas em massa de números de pacote.
+- Transflow é alimentado por exportação manual de CSV; ocorrências completas ainda não foram implementadas.
+- Respeitar LGPD: armazenar o mínimo necessário e não expor dados corporativos sem autorização da TI.
+- O GitHub Pages é estático: não tentar rodar login/banco nele.
+- Sempre que concluir uma etapa relevante, atualizar `PROGRESSO.md` e ajustar `AGENTS.md` se alguma regra, tecnologia ou estrutura mudou.
+
+## 8. Funcionalidades existentes
+
+- Login, sessão de 8 horas, hash de senha, CSRF e troca obrigatória no primeiro acesso.
+- Dois perfis: **administrador** (acesso completo) e **acertador** (somente seus pacotes).
+- Todos os administradores têm as mesmas funções; permissão é por perfil, não por nome.
+- Painel com contadores: **Abertos do Acerto**, **Aguardando fechamento no caixa**, Fechados, Sem responsável.
+- Cadastro rápido de pacote pelo número; preenchimento manual do CD quando não encontrado.
+- Lista de pacotes com filtros e busca instantânea nas tabelas.
+- Tela de **Pesquisar** por número, CD ou responsável, com todas as informações do pacote; histórico aparece só ao clicar em **"Ver histórico completo"**.
+- Designação/troca de acertador; tela mostra todos os dados do pacote e não mostra observação/histórico.
+- Acertador registra a observação "Por que não foi passado?", inclusive a primeira.
+- Botão **"Passado para o caixa"**: sem observação passa direto; com observação pergunta se a pendência foi resolvida e barra se a resposta for "não".
+- Devolução para Aberto só pelo administrador, com motivo; fechamento manual; pacote fechado não volta.
+- Exclusão permanente sem campo de motivo, apenas confirmação.
+- Importação de CSV: colunas `Pac`, `Rota` e `NumPedLib`; cópia bruta integral das linhas salva no banco.
+- Arquivos e cópias brutas apagados após 5 meses; pacotes permanecem.
+- Tema escuro, menu lateral, avatar e botões coloridos por ação.
+
+## 9. Banco de dados
+
+Arquivo: `storage/aplicacao.db` (SQLite). Tabelas principais:
+
+| Tabela | Finalidade |
+|---|---|
+| `usuarios` | nome, login, senha com hash, perfil, situação |
+| `sessoes` | token, CSRF, validade |
+| `pacotes` | número, CD, relações, estado, datas, fechamento, exclusão |
+| `atribuicoes` | histórico de responsáveis; uma ativa por pacote |
+| `observacoes` | texto do acertador, situação (em aberto/resolvida) |
+| `historico` | auditoria das operações |
+| `importacoes` | arquivo recebido, contadores e situação |
+| `importacao_linhas` | cópia bruta de cada linha do CSV |
+| `importacao_erros` | avisos e falhas da importação |
+| `ocorrencias` | reservada para o Transflow (ainda não usada) |
+
+`src/db.js` cria tabelas e colunas faltantes em bancos antigos. Antes de mexer no esquema, conferir esse arquivo.
+
+## 10. Integrações
+
+- **NetTerm:** sem API e sem automação. Nada de consultas em massa.
+- **Transflow:** importação manual de CSV exportado. Ocorrências completas pendentes.
+- **GitHub:** repositório `MSantos-dev0/teste-caixa`, branch `main`, remoto `origin`.
+- **GitHub Pages:** apenas `index.html` estático.
+
+## 11. Orientação para futuras alterações
+
+1. Ler `AGENTS.md` e `PROGRESSO.md`.
+2. Rodar `git status` e `git log --oneline -10`.
+3. Comparar o código com o que está documentado.
+4. Explicar a mudança proposta ao usuário.
+5. Fazer a alteração menor possível.
+6. Testar o fluxo afetado.
+7. Atualizar `PROGRESSO.md` (e `AGENTS.md` se algo estrutural mudou).
+8. Só fazer commit/push se o usuário pedir ou autorizar.
