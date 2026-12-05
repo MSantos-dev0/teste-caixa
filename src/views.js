@@ -37,49 +37,89 @@ function seloEstado(estado) {
   return `<span class="selo ${info.classe}">${esc(info.nome)}</span>`;
 }
 
+function iniciais(nome) {
+  return String(nome || '?')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(parte => parte.charAt(0))
+    .join('')
+    .toLocaleUpperCase('pt-BR');
+}
+
+function saudacao() {
+  const hora = new Date().getHours();
+  if (hora < 12) return 'Bom dia';
+  if (hora < 18) return 'Boa tarde';
+  return 'Boa noite';
+}
+
 function layout(titulo, sessao, conteudo) {
-  let menu = '';
-
-  if (sessao) {
-    const itens = sessao.perfil === 'administrador'
-      ? '<a href="/">Painel</a><a href="/admin/pacotes">Pacotes</a><a href="/admin/importar">Importar</a><a href="/admin/usuarios">Usuários</a>'
-      : '<a href="/">Meus pacotes</a>';
-
-    const seloPerfil = sessao.perfil === 'administrador'
-      ? '<span class="perfil perfil-admin">Administrador</span>'
-      : '<span class="perfil perfil-acertador">Acertador</span>';
-
-    menu = `
-      <header class="barra">
-        <div class="barra-interna">
-          <a class="marca" href="/"><span class="marca-destaque">Acerto</span> de CD</a>
-          <nav>${itens}</nav>
-          <div class="barra-direita">
-            ${seloPerfil}
-            <span class="usuario">${esc(sessao.nome)}</span>
-            <form method="post" action="/logout" class="form-inline">
-              <input type="hidden" name="csrf" value="${esc(sessao.csrf_token)}">
-              <button type="submit" class="botao-sair">Sair</button>
-            </form>
-          </div>
-        </div>
-      </header>`;
-  }
-
-  return `<!doctype html>
+  const cabecalho = `<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(titulo)} — Acerto de CD</title>
   <link rel="stylesheet" href="/static/style.css">
-</head>
-<body>
-${menu}
-<main class="container">
+</head>`;
+
+  if (!sessao) {
+    return `${cabecalho}
+<body class="corpo-login">
+<main class="area-login">
 ${conteudo}
 </main>
-<footer>Acerto de CD · Tambasa Atacadista · uso interno</footer>
+<p class="rodape-login">Acerto de CD · Tambasa Atacadista · uso interno</p>
+<script src="/static/app.js" defer></script>
+</body>
+</html>`;
+  }
+
+  const itens = sessao.perfil === 'administrador'
+    ? [
+        ['/', 'Painel'],
+        ['/admin/pacotes', 'Pacotes'],
+        ['/admin/pesquisar', 'Pesquisar'],
+        ['/admin/importar', 'Importar'],
+        ['/admin/usuarios', 'Usuários']
+      ]
+    : [['/', 'Meus pacotes']];
+
+  const links = itens.map(([href, nome]) => `<a href="${href}">${nome}</a>`).join('');
+  const seloPerfil = sessao.perfil === 'administrador'
+    ? '<span class="perfil perfil-admin">Administrador</span>'
+    : '<span class="perfil perfil-acertador">Acertador</span>';
+
+  return `${cabecalho}
+<body>
+<div class="app">
+  <aside class="lateral">
+    <a class="logo" href="/"><span>Acerto</span> de CD</a>
+    <div class="busca-lateral">
+      <input id="busca-menu" type="text" data-filtro-menu placeholder="Buscar no menu..." aria-label="Buscar no menu">
+    </div>
+    <nav class="menu-lateral">${links}</nav>
+    <div class="lateral-rodape">Tecnologia interna<br><strong>Tambasa Atacadista</strong></div>
+  </aside>
+  <div class="area">
+    <header class="topo">
+      <span class="topo-titulo">${esc(titulo)}</span>
+      <div class="topo-direita">
+        ${seloPerfil}
+        <span class="avatar">${esc(iniciais(sessao.nome))}</span>
+        <span class="usuario">${esc(sessao.nome)}</span>
+        <form method="post" action="/logout" class="form-inline">
+          <input type="hidden" name="csrf" value="${esc(sessao.csrf_token)}">
+          <button type="submit" class="botao-sair">Sair</button>
+        </form>
+      </div>
+    </header>
+    <main class="container">
+${conteudo}
+    </main>
+  </div>
+</div>
 <script src="/static/app.js" defer></script>
 </body>
 </html>`;
@@ -117,8 +157,8 @@ function adminHome(sessao, contadores) {
     </div>`).join('');
 
   return layout('Painel', sessao, `
-    <h1>Painel administrativo</h1>
-    <p class="subtitulo">Olá, ${esc(sessao.nome)}. Acompanhe os pacotes do setor.</p>
+    <h1>${saudacao()}, ${esc(String(sessao.nome).split(' ')[0])}</h1>
+    <p class="subtitulo">Visão consolidada de todos os pacotes do setor.</p>
     <div class="grade-contadores">${cartoes}</div>
     <section class="cartao cartao-azul">
       <h2>Pacotes</h2>
@@ -151,8 +191,8 @@ function acertadorHome(sessao, pacotes) {
   }
 
   return layout('Meus pacotes', sessao, `
-    <h1>Meus pacotes</h1>
-    <p class="subtitulo">Olá, ${esc(sessao.nome)}. Aqui aparecem somente os pacotes designados para você.</p>
+    <h1>${saudacao()}, ${esc(String(sessao.nome).split(' ')[0])}</h1>
+    <p class="subtitulo">Aqui aparecem somente os pacotes designados para você.</p>
     <section class="cartao cartao-verde">
       <label for="filtro-meus">Buscar nos meus pacotes</label>
       <input id="filtro-meus" type="text" data-filtro-tabela="tabela-meus-abertos tabela-meus-aguardando tabela-meus-fechados" placeholder="Número ou CD">
@@ -190,6 +230,65 @@ function novoPacotePage(sessao, numero, csrf, erro, etapa) {
       ${mensagem('erro', erro)}
       ${etapa === 2 ? segundaEtapa : primeiraEtapa}
     </section>`);
+}
+
+function pesquisarPage(sessao, termo, resultados) {
+  const campoInfo = (rotulo, valor) =>
+    `<div class="info-item"><span>${rotulo}</span><strong>${valor === null || valor === undefined || valor === '' ? '—' : esc(valor)}</strong></div>`;
+
+  const cartoes = resultados.map(pacote => {
+    const historico = (pacote.historico || []).map(h => `<tr>
+      <td>${esc(h.criado_em)}</td>
+      <td>${esc(ACOES[h.acao] || h.acao)}</td>
+      <td>${esc(h.usuario)}</td>
+      <td>${esc(h.detalhes || '')}</td>
+    </tr>`).join('');
+
+    return `<section class="cartao cartao-resultado">
+      <div class="resultado-topo">
+        <h2>Pacote ${esc(pacote.numero)}</h2>
+        ${seloEstado(pacote.estado)}
+        ${pacote.excluido ? '<span class="selo vermelho">Excluído</span>' : ''}
+      </div>
+      <div class="grade-info">
+        ${campoInfo('CD', pacote.cd)}
+        ${campoInfo('Relações', String(pacote.relacoes ?? 0))}
+        ${campoInfo('Responsável', pacote.responsavel)}
+        ${campoInfo('Criado em', pacote.criado_em)}
+        ${campoInfo('Atualizado em', pacote.atualizado_em)}
+        ${campoInfo('Criado por', pacote.criado_por_nome)}
+        ${campoInfo('Fechado em', pacote.fechado_em)}
+        ${campoInfo('Fechado por', pacote.fechado_por_nome)}
+        ${campoInfo('Importação', pacote.importacao_nome)}
+        ${campoInfo('Excluído em', pacote.excluido_em)}
+        ${campoInfo('Excluído por', pacote.excluido_por_nome)}
+        ${campoInfo('Motivo da exclusão', pacote.motivo_exclusao)}
+      </div>
+      <h3>Observação</h3>
+      <p class="obs-texto">${pacote.observacao_texto
+        ? esc(pacote.observacao_texto) + ` <span class="ajuda">(${esc(pacote.observacao_situacao === 'resolvida' ? 'Resolvida' : 'Em aberto')})</span>`
+        : 'Nenhuma observação registrada.'}</p>
+      <h3>Histórico</h3>
+      <table>
+        <thead><tr><th>Data</th><th>O que aconteceu</th><th>Quem</th><th>Detalhes</th></tr></thead>
+        <tbody>${historico || '<tr><td colspan="4">Nenhuma alteração registrada.</td></tr>'}</tbody>
+      </table>
+      <a class="botao secundario" href="/admin/pacotes/${pacote.id}">Abrir detalhe completo</a>
+    </section>`;
+  }).join('');
+
+  return layout('Pesquisar', sessao, `
+    <h1>Pesquisar pacotes</h1>
+    <p class="subtitulo">Busque por número do pacote, CD ou responsável. Deixe em branco para ver os pacotes mais recentes.</p>
+    <section class="cartao cartao-azul">
+      <form method="get" action="/admin/pesquisar">
+        <label for="termo">O que você procura?</label>
+        <input id="termo" name="q" type="text" value="${esc(termo || '')}" placeholder="Ex.: 3153786 ou BELEM" autocomplete="off">
+        <button class="botao primario" type="submit">Pesquisar</button>
+      </form>
+      <p class="ajuda">${resultados.length} pacote(s) encontrado(s). Mostrando até 200 resultados.</p>
+    </section>
+    ${cartoes || '<section class="cartao"><p class="vazio">Nenhum pacote encontrado para essa busca.</p></section>'}`);
 }
 
 function importarPage(sessao, csrf, aviso, erro) {
@@ -517,6 +616,7 @@ module.exports = {
   adminHome,
   acertadorHome,
   novoPacotePage,
+  pesquisarPage,
   importarPage,
   pacotesPage,
   pacotePage,

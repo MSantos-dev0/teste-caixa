@@ -6,37 +6,31 @@
   <title>Acerto de CD — Tambasa Atacadista</title>
   <style>
     :root {
-      --fundo: #eef3f8;
-      --texto: #14293d;
-      --muted: #5d7185;
-      --borda: #d7e2ed;
-      --azul: #2463eb;
-      --verde: #16855a;
-      --amarelo: #b8770a;
-      --roxo: #6d43c4;
-      --navy: #102a43;
+      --fundo: #0b1220;
+      --area: #0d1728;
+      --cartao: #152238;
+      --borda: #263955;
+      --texto: #e8eef8;
+      --muted: #9aadc5;
+      --azul: #3b82f6;
+      --azul-claro: #7db3ff;
+      --verde: #34d399;
+      --amarelo: #fbbf24;
+      --roxo: #a78bfa;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      background: var(--fundo);
+      background: radial-gradient(circle at 50% 0%, #162743 0%, #0b1220 60%);
       color: var(--texto);
       font-family: "Segoe UI", Arial, sans-serif;
       font-size: 16px;
       line-height: 1.6;
-    }
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0 0 auto 0;
-      height: 5px;
-      background: linear-gradient(90deg, var(--azul), #0f8b8d, var(--amarelo), var(--verde));
-      z-index: 10;
+      min-height: 100vh;
     }
     header {
-      margin-top: 5px;
-      background: linear-gradient(90deg, var(--navy), #164e63);
-      color: #fff;
+      background: var(--area);
+      border-bottom: 1px solid #1e2d45;
       padding: 16px 20px;
     }
     .cabecalho-interno {
@@ -48,68 +42,67 @@
       gap: 16px;
       flex-wrap: wrap;
     }
-    .marca { font-weight: 700; font-size: 19px; color: #fff; text-decoration: none; }
-    .marca span { color: #7dd3fc; }
+    .marca { font-weight: 700; font-size: 20px; color: #fff; text-decoration: none; }
+    .marca span { color: var(--azul-claro); }
     header a.link {
-      color: #e8f1fa;
+      color: #e2ebf7;
       text-decoration: none;
-      border: 1px solid rgba(255, 255, 255, 0.5);
+      border: 1px solid #38506f;
       border-radius: 8px;
-      padding: 7px 13px;
+      padding: 8px 14px;
       font-size: 14px;
     }
-    header a.link:hover { background: #fff; color: var(--navy); }
-    main { max-width: 960px; margin: 0 auto; padding: 34px 20px 50px; }
-    h1 { font-size: 32px; margin: 0 0 6px; color: var(--navy); }
-    .subtitulo { color: var(--muted); margin: 0 0 26px; }
+    header a.link:hover { background: #1b2a42; }
+    main { max-width: 960px; margin: 0 auto; padding: 36px 20px 50px; }
+    h1 { font-size: 34px; margin: 0 0 6px; color: #fff; }
+    .subtitulo { color: var(--muted); margin: 0 0 28px; }
     .selo {
       display: inline-block;
-      background: #fff0d2;
-      color: #8a5b06;
+      background: rgba(251, 191, 36, 0.14);
+      color: #fcd34d;
       border-radius: 12px;
       padding: 4px 12px;
       font-size: 13px;
       font-weight: 700;
     }
     .cartao {
-      background: #fff;
+      background: var(--cartao);
       border: 1px solid var(--borda);
       border-top: 4px solid var(--borda);
       border-radius: 14px;
       padding: 24px;
       margin-bottom: 18px;
-      box-shadow: 0 5px 16px rgba(16, 42, 67, 0.06);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
     }
     .cartao.azul { border-top-color: var(--azul); }
     .cartao.amarelo { border-top-color: var(--amarelo); }
     .cartao.verde { border-top-color: var(--verde); }
     .cartao.roxo { border-top-color: var(--roxo); }
-    h2 { font-size: 20px; margin: 0 0 10px; color: #1d3a54; }
-    code, pre {
-      font-family: Consolas, "Courier New", monospace;
-      font-size: 15px;
-    }
+    h2 { font-size: 20px; margin: 0 0 10px; color: #e2ebf7; }
+    code, pre { font-family: Consolas, "Courier New", monospace; font-size: 15px; }
     pre {
-      background: #eef3f8;
+      background: #101c30;
       border: 1px solid var(--borda);
       border-radius: 8px;
       padding: 14px;
       overflow-x: auto;
+      color: #e8eef8;
     }
     .aviso {
-      background: #fff6e4;
+      background: rgba(251, 191, 36, 0.12);
       border-left: 4px solid var(--amarelo);
-      color: #8a5b06;
+      color: #fcd34d;
       border-radius: 8px;
       padding: 13px 15px;
     }
     ul { margin: 8px 0 0; padding-left: 22px; }
     footer {
-      background: var(--navy);
-      color: #c7d7e8;
+      background: var(--area);
+      color: #9aadc5;
       text-align: center;
       font-size: 13px;
       padding: 22px;
+      border-top: 1px solid #1e2d45;
     }
   </style>
 </head>
@@ -157,13 +150,15 @@ npm start</pre>
     <section class="cartao roxo">
       <h2>Funções já implementadas</h2>
       <ul>
+        <li>Tela escura com menu lateral;</li>
         <li>Login com dois perfis: administrador e acertador;</li>
+        <li>Pesquisa de pacotes com todas as informações;</li>
         <li>Cadastro rápido de pacote pelo número;</li>
+        <li>Importação de CSV com as colunas Pac, Rota e NumPedLib;</li>
         <li>Designação e troca de acertador;</li>
         <li>Observação sobre o motivo de o pacote não ter sido passado;</li>
         <li>Botão “Passado para o caixa” com conferência da pendência;</li>
-        <li>Devolução para aberto e fechamento manual pelo administrador;</li>
-        <li>Importação de CSV com as colunas Pac, Rota e NumPedLib;</li>
+        <li>Devolução, fechamento e exclusão de pacotes;</li>
         <li>Histórico das alterações.</li>
       </ul>
     </section>

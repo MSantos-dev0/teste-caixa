@@ -256,6 +256,16 @@ const servidor = http.createServer(async (req, res) => {
       }
     }
 
+    // ---------- Pesquisa de pacotes ----------
+    if (caminho === '/admin/pesquisar' && req.method === 'GET') {
+      const termo = String(url.searchParams.get('q') || '').trim();
+      const resultados = pacotesMod.pesquisarPacotes(termo).map(pacote => ({
+        ...pacote,
+        historico: pacotesMod.historicoDoPacote(pacote.id)
+      }));
+      return enviar(res, 200, views.pesquisarPage(sess, termo, resultados));
+    }
+
     // ---------- Importação da planilha ----------
     if (caminho === '/admin/importar' && req.method === 'GET') {
       return enviar(res, 200, views.importarPage(

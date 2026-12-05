@@ -67,6 +67,42 @@ function pacoteDoAcertador(pacoteId, usuarioId) {
   `).get(pacoteId, usuarioId);
 }
 
+// Busca ampla para a tela de pesquisa: traz todos os campos relevantes do pacote.
+function pesquisarPacotes(termo) {
+  const valores = [];
+  let condicao = '';
+
+  if (termo) {
+    condicao = `
+       WHERE p.numero LIKE ?
+          OR p.cd LIKE ?
+          OR EXISTS (
+               SELECT 1
+                 FROM atribuicoes a
+                 JOIN usuarios u ON u.id = a.usuario_id
+                WHERE a.pacote_id = p.id AND a.ativo = 1 AND u.nome LIKE ?
+             )`;
+    const procurado = `%${termo}%`;
+    valores.push(procurado, procurado, procurado);
+  }
+
+  return db.prepare(`
+    SELECT p.*,
+           (SELECT u.nome FROM atribuicoes a JOIN usuarios u ON u.id = a.usuario_id
+             WHERE a.pacote_id = p.id AND a.ativo = 1) AS responsavel,
+           (SELECT nome FROM usuarios WHERE id = p.criado_por) AS criado_por_nome,
+           (SELECT nome FROM usuarios WHERE id = p.fechado_por) AS fechado_por_nome,
+           (SELECT nome FROM usuarios WHERE id = p.excluido_por) AS excluido_por_nome,
+           (SELECT nome_arquivo_original FROM importacoes WHERE id = p.importacao_id) AS importacao_nome,
+           (SELECT texto FROM observacoes WHERE pacote_id = p.id ORDER BY id DESC LIMIT 1) AS observacao_texto,
+           (SELECT situacao FROM observacoes WHERE pacote_id = p.id ORDER BY id DESC LIMIT 1) AS observacao_situacao
+      FROM pacotes p
+      ${condicao}
+     ORDER BY p.id DESC
+     LIMIT 200
+  `).all(...valores);
+}
+
 function listarAcertadores() {
   return db.prepare(`
     SELECT id, nome, login
@@ -172,6 +208,7 @@ module.exports = {
   criarPacote,
   atribuicaoAtual,
   pacoteDoAcertador,
+  pesquisarPacotes,
   listarAcertadores,
   historicoDoPacote,
   pacotesDoAcertador,

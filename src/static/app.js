@@ -93,6 +93,18 @@
     });
   }
 
+  function filtrarMenu() {
+    const campo = document.querySelector('[data-filtro-menu]');
+    if (!campo) return;
+    const links = document.querySelectorAll('.menu-lateral a');
+    campo.addEventListener('input', () => {
+      const termo = campo.value.trim().toLocaleLowerCase('pt-BR');
+      links.forEach(link => {
+        link.hidden = !link.textContent.toLocaleLowerCase('pt-BR').includes(termo);
+      });
+    });
+  }
+
   function contadorObservacao() {
     const campo = document.getElementById('texto-observacao');
     const contador = document.getElementById('contador-observacao');
@@ -137,6 +149,7 @@
     mostrarSenha();
     filtrarTabelas();
     confirmacoes();
+    filtrarMenu();
     buscaPacote();
     contadorObservacao();
     passarCaixa();

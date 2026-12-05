@@ -66,6 +66,7 @@ A única regra que vale para **todos** os administradores, sem exceção, é nã
 - Designação de acertador e troca de responsável, sem apagar a atribuição anterior.
 - O pacote designado aparece na hora na tela "Meus pacotes" do acertador.
 - Lista de pacotes com filtros: todos, abertos, aguardando, fechados e sem responsável.
+- Pesquisa por número do pacote, CD ou responsável, mostrando todas as informações e o histórico de cada pacote.
 - Histórico de cada pacote na tela de detalhe.
 - Aba "Por que não foi passado?" para o acertador registrar e atualizar a observação.
 - Botão "Passado para o caixa": sem observação passa direto; com observação pergunta se a pendência foi resolvida e barra se a resposta for "não".
@@ -85,8 +86,9 @@ A única regra que vale para **todos** os administradores, sem exceção, é nã
 
 O layout foi refeito com mais cor, mantendo a simplicidade:
 
-- cabeçalho azul-escuro e faixa colorida no topo da página;
-- cartões com faixa de cor por área: azul (pacotes), amarelo (observação), verde (fechamento), roxo (usuários), vermelho (erros);
+- tema escuro, com **menu lateral** e barra superior com usuário, perfil e avatar;
+- cartões com faixa de cor por área: azul (pacotes e pesquisa), amarelo (observação e importação), verde (fechamento), roxo (usuários), vermelho (erros);
+- tela de **Pesquisar** Mostra todos os pacotes e, para cada um, CD, relações, responsável, datas, importação, observação e histórico;
 - botões coloridos por ação: azul (principal), verde (concluir), amarelo (devolver), roxo (usuários);
 - tabelas com cabeçalho claro, linhas alternadas e destaque ao passar o mouse;
 - selos de situação com cores diferentes para aberto, aguardando, fechado, ativo e inativo.
