@@ -19,7 +19,7 @@ function listarPacotes(filtro = 'todos') {
   if (extra && filtro !== 'excluidos') condicoes.push(extra);
 
   return db.prepare(`
-    SELECT p.id, p.numero, p.cd, p.estado, p.excluido,
+    SELECT p.id, p.numero, p.cd, p.relacoes, p.estado, p.excluido,
            (
              SELECT u.nome
                FROM atribuicoes a

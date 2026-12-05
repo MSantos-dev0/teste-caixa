@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS pacotes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   numero TEXT NOT NULL UNIQUE,
   cd TEXT NOT NULL,
+  relacoes INTEGER NOT NULL DEFAULT 0,
   estado TEXT NOT NULL DEFAULT 'aberto' CHECK (estado IN ('aberto', 'aguardando_fechamento', 'fechado')),
   importacao_id INTEGER,
   criado_por INTEGER REFERENCES usuarios(id),
@@ -88,6 +89,7 @@ CREATE TABLE IF NOT EXISTS importacoes (
   tipo TEXT NOT NULL,
   nome_arquivo_original TEXT NOT NULL,
   caminho_arquivo TEXT NOT NULL,
+  cabecalhos_json TEXT,
   usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
   situacao TEXT NOT NULL DEFAULT 'processando' CHECK (situacao IN ('processando', 'concluido', 'com_erros', 'falhou')),
   inseridos INTEGER NOT NULL DEFAULT 0,
@@ -104,6 +106,15 @@ CREATE TABLE IF NOT EXISTS importacao_erros (
   linha INTEGER,
   mensagem TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS importacao_linhas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  importacao_id INTEGER NOT NULL REFERENCES importacoes(id),
+  numero_linha INTEGER NOT NULL,
+  dados_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_importacao_linhas ON importacao_linhas(importacao_id);
 
 CREATE TABLE IF NOT EXISTS ocorrencias (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -151,6 +162,14 @@ if (!colunasPacotes.includes('excluido')) {
     ALTER TABLE pacotes ADD COLUMN excluido_por INTEGER REFERENCES usuarios(id);
     ALTER TABLE pacotes ADD COLUMN motivo_exclusao TEXT;
   `);
+}
+if (!colunasPacotes.includes('relacoes')) {
+  db.exec('ALTER TABLE pacotes ADD COLUMN relacoes INTEGER NOT NULL DEFAULT 0');
+}
+
+const colunasImportacoes = db.prepare('PRAGMA table_info(importacoes)').all().map(coluna => coluna.name);
+if (!colunasImportacoes.includes('cabecalhos_json')) {
+  db.exec('ALTER TABLE importacoes ADD COLUMN cabecalhos_json TEXT');
 }
 
 module.exports = { db, raiz, pastaStorage };

@@ -19,6 +19,9 @@ const ACOES = {
   pacote_fechado: 'Pacote fechado',
   pacote_excluido: 'Pacote excluído',
   pacote_restaurado: 'Pacote restaurado',
+  pacote_atualizado_importacao: 'Pacote atualizado por importação',
+  importacao_realizada: 'Importação realizada',
+  importacao_excluida: 'Importação antiga removida',
   senha_alterada: 'Senha alterada',
   usuario_criado: 'Usuário criado',
   usuario_alterado: 'Situação do usuário alterada'
@@ -39,7 +42,7 @@ function layout(titulo, sessao, conteudo) {
 
   if (sessao) {
     const itens = sessao.perfil === 'administrador'
-      ? '<a href="/">Painel</a><a href="/admin/pacotes">Pacotes</a><a href="/admin/usuarios">Usuários</a>'
+      ? '<a href="/">Painel</a><a href="/admin/pacotes">Pacotes</a><a href="/admin/importar">Importar</a><a href="/admin/usuarios">Usuários</a>'
       : '<a href="/">Meus pacotes</a>';
 
     const seloPerfil = sessao.perfil === 'administrador'
@@ -123,6 +126,7 @@ function adminHome(sessao, contadores) {
       <div class="acoes">
         <a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>
         <a class="botao secundario" href="/admin/pacotes">Ver todos os pacotes</a>
+        <a class="botao aviso-botao" href="/admin/importar">Importar planilha</a>
         <a class="botao roxo" href="/admin/usuarios">Usuários</a>
       </div>
     </section>`);
@@ -188,6 +192,34 @@ function novoPacotePage(sessao, numero, csrf, erro, etapa) {
     </section>`);
 }
 
+function importarPage(sessao, csrf, aviso, erro) {
+  return layout('Importar planilha', sessao, `
+    <h1>Importar planilha</h1>
+    <p class="subtitulo">Envie o CSV exportado pelo sistema. O arquivo e uma cópia completa das linhas ficam salvos por 5 meses.</p>
+    ${mensagem('ok', aviso)}
+    ${mensagem('erro', erro)}
+    <section class="cartao cartao-azul">
+      <h2>Como o arquivo é tratado</h2>
+      <ul>
+        <li>Usamos somente as colunas <strong>Pac</strong>, <strong>Rota</strong> (nome do CD) e <strong>NumPedLib</strong> (relações).</li>
+        <li>Pacotes repetidos são <strong>atualizados</strong>, sem apagar responsável, observação nem histórico.</li>
+        <li><strong>NumPedLib = 0</strong> entra como excluído automaticamente.</li>
+        <li>Rotas que não contêm "CD" também entram como excluídas.</li>
+        <li>Depois de <strong>5 meses</strong>, o arquivo e a cópia bruta são apagados. Os pacotes e o histórico permanecem.</li>
+      </ul>
+    </section>
+    <section class="cartao cartao-amarelo">
+      <h2>Enviar arquivo</h2>
+      <form method="post" action="/admin/importar" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <label for="arquivo">Arquivo CSV</label>
+        <input id="arquivo" name="arquivo" type="file" accept=".csv,text/csv" required>
+        <p class="ajuda">Limite por arquivo: 20 MB.</p>
+        <button class="botao primario" type="submit">Importar</button>
+      </form>
+    </section>`);
+}
+
 function pacotesPage(sessao, pacotes, filtro) {
   const filtros = [
     ['todos', 'Todos'],
@@ -205,6 +237,7 @@ function pacotesPage(sessao, pacotes, filtro) {
   const linhas = pacotes.map(p => `<tr>
     <td><strong>${esc(p.numero)}</strong></td>
     <td>${esc(p.cd)}</td>
+    <td>${p.relacoes ?? 0}</td>
     <td>${seloEstado(p.estado)} ${p.excluido ? '<span class="selo vermelho">Excluído</span>' : ''}</td>
     <td>${p.responsavel ? esc(p.responsavel) : '<span class="ajuda">Sem responsável</span>'}</td>
     <td><a class="botao-link" href="/admin/pacotes/${p.id}">Ver</a></td>
@@ -218,8 +251,8 @@ function pacotesPage(sessao, pacotes, filtro) {
       <label for="filtro-rapido">Buscar na lista</label>
       <input id="filtro-rapido" type="text" data-filtro-tabela="tabela-pacotes" placeholder="Pacote, CD, responsável ou situação">
       <table id="tabela-pacotes">
-        <thead><tr><th>Pacote</th><th>CD</th><th>Situação</th><th>Responsável</th><th>Ação</th></tr></thead>
-        <tbody>${linhas || '<tr><td colspan="5">Nenhum pacote nesta lista.</td></tr>'}</tbody>
+        <thead><tr><th>Pacote</th><th>CD</th><th>Relações</th><th>Situação</th><th>Responsável</th><th>Ação</th></tr></thead>
+        <tbody>${linhas || '<tr><td colspan="6">Nenhum pacote nesta lista.</td></tr>'}</tbody>
       </table>
     </section>
     <a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>`);
@@ -239,7 +272,7 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, observacao, histori
 
   return layout('Pacote ' + pacote.numero, sessao, `
     <h1>Pacote ${esc(pacote.numero)}</h1>
-    <p class="subtitulo">${seloEstado(pacote.estado)} &nbsp; CD: <strong>${esc(pacote.cd)}</strong></p>
+    <p class="subtitulo">${seloEstado(pacote.estado)} &nbsp; CD: <strong>${esc(pacote.cd)}</strong> &nbsp; Relações: <strong>${pacote.relacoes ?? 0}</strong></p>
     ${mensagem('ok', aviso)}
     ${mensagem('erro', erro)}
 
@@ -334,7 +367,7 @@ function pacoteAcertadorPage(sessao, pacote, observacao, historico, csrf, aviso,
 
   return layout('Pacote ' + pacote.numero, sessao, `
     <h1>Pacote ${esc(pacote.numero)}</h1>
-    <p class="subtitulo">${seloEstado(pacote.estado)} &nbsp; CD: <strong>${esc(pacote.cd)}</strong></p>
+    <p class="subtitulo">${seloEstado(pacote.estado)} &nbsp; CD: <strong>${esc(pacote.cd)}</strong> &nbsp; Relações: <strong>${pacote.relacoes ?? 0}</strong></p>
     ${mensagem('ok', aviso)}
     ${mensagem('erro', erro)}
 
@@ -484,6 +517,7 @@ module.exports = {
   adminHome,
   acertadorHome,
   novoPacotePage,
+  importarPage,
   pacotesPage,
   pacotePage,
   pacoteAcertadorPage,

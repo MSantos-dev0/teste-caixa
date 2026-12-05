@@ -73,6 +73,12 @@ A única regra que vale para **todos** os administradores, sem exceção, é nã
 - Devolução para Aberto somente pelo administrador e com motivo; a observação volta a ficar editável.
 - Fechamento manual pelo administrador. Pacote fechado não volta: a trava também existe no banco.
 - Exclusão de pacote pelo administrador, com motivo obrigatório. O pacote sai das listas e das contagens, mas dados e histórico são preservados e podem ser restaurados pela aba "Excluídos".
+- Importação de arquivos **CSV** exportados pelo sistema. Por enquanto, somente CSV; Excel pode ser acrescentado depois.
+- Da planilha, usamos somente **Pac**, **Rota** (nome do CD) e **NumPedLib** (relações). As 118 colunas completas são salvas em cópia bruta para uso futuro.
+- Pacote repetido é **atualizado** (CD e relações), sem mexer em responsável, observação, estado nem histórico.
+- **NumPedLib = 0** e rotas que não contêm "CD" entram como excluídos automaticamente, com motivo. Se o pacote tiver responsável, observação ou não estiver aberto, ele **não** é excluído: o motivo vira aviso na importação.
+- Se um pacote excluído automaticamente voltar com valor válido e rota de CD, ele é **restaurado automaticamente**.
+- Cada arquivo fica salvo em `storage/importacoes/`. Após **5 meses**, o arquivo e a cópia bruta são apagados automaticamente (na inicialização e a cada importação). Os pacotes e o histórico permanecem.
 - Busca instantânea nas listas, consulta do número enquanto digita e mostrar/ocultar senha.
 
 ## Visual

@@ -2,11 +2,12 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { db } = require('./src/db');
+const { db, pastaStorage } = require('./src/db');
 const seg = require('./src/seguranca');
 const sessaoMod = require('./src/sessao');
 const pacotesMod = require('./src/pacotes');
 const observacoesMod = require('./src/observacoes');
+const importacaoMod = require('./src/importacao');
 const views = require('./src/views');
 
 const PORTA = Number(process.env.PORTA || 3000);
@@ -39,24 +40,73 @@ function definirCookie(res, nome, valor, opcoes = {}) {
   res.setHeader('Set-Cookie', [...atuais, partes.join('; ')]);
 }
 
-function lerCorpo(req) {
+function lerCorpoBuffer(req, limite = 20 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
-    let dados = '';
+    const partes = [];
+    let total = 0;
     req.on('data', parte => {
-      dados += parte;
-      if (dados.length > 1024 * 1024) {
-        reject(new Error('Corpo da requisicao muito grande'));
+      total += parte.length;
+      if (total > limite) {
+        reject(new Error('Arquivo muito grande. Limite: 20 MB.'));
         req.destroy();
+        return;
       }
+      partes.push(parte);
     });
-    req.on('end', () => resolve(dados));
+    req.on('end', () => resolve(Buffer.concat(partes)));
     req.on('error', reject);
   });
 }
 
 async function formulario(req) {
-  const texto = await lerCorpo(req);
-  return Object.fromEntries(new URLSearchParams(texto));
+  const corpo = await lerCorpoBuffer(req);
+  return Object.fromEntries(new URLSearchParams(corpo.toString('utf8')));
+}
+
+// Leitor minimo de formulario multipart, sem dependencias externas.
+function interpretarMultipart(buffer, contentType) {
+  const encontrado = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+  if (!encontrado) throw new Error('Não foi possível identificar o arquivo enviado.');
+
+  const delimitador = Buffer.from('--' + (encontrado[1] || encontrado[2]).trim());
+  const resultado = {};
+  let posicao = 0;
+
+  while (posicao < buffer.length) {
+    const inicio = buffer.indexOf(delimitador, posicao);
+    if (inicio === -1) break;
+
+    let inicioCabecalho = inicio + delimitador.length;
+    const seguinte = buffer.subarray(inicioCabecalho, inicioCabecalho + 2).toString();
+    if (seguinte === '--') break;
+    if (seguinte === '\r\n') inicioCabecalho += 2;
+
+    const fimCabecalho = buffer.indexOf('\r\n\r\n', inicioCabecalho);
+    if (fimCabecalho === -1) break;
+
+    const cabecalho = buffer.subarray(inicioCabecalho, fimCabecalho).toString('utf8');
+    const inicioConteudo = fimCabecalho + 4;
+    const proximoDelimitador = buffer.indexOf(delimitador, inicioConteudo);
+    if (proximoDelimitador === -1) break;
+
+    let fimConteudo = proximoDelimitador;
+    if (buffer.subarray(fimConteudo - 2, fimConteudo).toString() === '\r\n') fimConteudo -= 2;
+
+    const nomeCampo = cabecalho.match(/name="([^"]+)"/i);
+    if (nomeCampo) {
+      const nome = nomeCampo[1];
+      const nomeArquivo = cabecalho.match(/filename="([^"]*)"/i);
+      if (nomeArquivo) {
+        resultado[nome] = { nome: nomeArquivo[1], conteudo: buffer.subarray(inicioConteudo, fimConteudo) };
+      } else {
+        resultado[nome] = buffer.subarray(inicioConteudo, fimConteudo).toString('utf8');
+      }
+    }
+
+    posicao = proximoDelimitador;
+  }
+
+  return resultado;
 }
 
 function registrar(usuarioId, pacoteId, acao, detalhes) {
@@ -204,6 +254,71 @@ const servidor = http.createServer(async (req, res) => {
           sess, 403, 'Acesso negado', 'Você não tem permissão para acessar esta área.'
         ));
       }
+    }
+
+    // ---------- Importação da planilha ----------
+    if (caminho === '/admin/importar' && req.method === 'GET') {
+      return enviar(res, 200, views.importarPage(
+        sess, sess.csrf_token, url.searchParams.get('aviso'), null
+      ));
+    }
+
+    if (caminho === '/admin/importar' && req.method === 'POST') {
+      const tipoConteudo = String(req.headers['content-type'] || '');
+      if (!tipoConteudo.toLowerCase().startsWith('multipart/form-data')) {
+        return enviar(res, 400, views.importarPage(
+          sess, sess.csrf_token, null, 'Formato de envio inválido.'
+        ));
+      }
+
+      let campos;
+      try {
+        campos = interpretarMultipart(await lerCorpoBuffer(req), tipoConteudo);
+      } catch (erro) {
+        return enviar(res, 400, views.importarPage(sess, sess.csrf_token, null, erro.message));
+      }
+
+      if (!sessaoMod.validarCsrf(sess, String(campos.csrf || ''))) {
+        return enviar(res, 403, views.importarPage(
+          sess, sess.csrf_token, null, 'Sessão expirada. Entre novamente.'
+        ));
+      }
+
+      const arquivo = campos.arquivo;
+      if (!arquivo || !arquivo.conteudo || arquivo.conteudo.length === 0) {
+        return enviar(res, 400, views.importarPage(
+          sess, sess.csrf_token, null, 'Escolha um arquivo para importar.'
+        ));
+      }
+
+      const nomeOriginal = path.basename(String(arquivo.nome || 'planilha.csv'))
+        .replace(/[^a-zA-Z0-9._-]/g, '_');
+      if (!/\.csv$/i.test(nomeOriginal)) {
+        return enviar(res, 400, views.importarPage(
+          sess, sess.csrf_token, null, 'Por enquanto, somente arquivos .csv são aceitos.'
+        ));
+      }
+
+      const pastaImportacoes = path.join(pastaStorage, 'importacoes');
+      fs.mkdirSync(pastaImportacoes, { recursive: true });
+      const nomeSalvo = `${Date.now()}-${seg.tokenAleatorio().slice(0, 12)}.csv`;
+      const caminhoSalvo = path.join(pastaImportacoes, nomeSalvo);
+      fs.writeFileSync(caminhoSalvo, arquivo.conteudo);
+
+      let resultado;
+      try {
+        resultado = importacaoMod.processarArquivo(caminhoSalvo, nomeOriginal, sess.usuario_id);
+      } catch (erro) {
+        try { fs.unlinkSync(caminhoSalvo); } catch (ignorado) { /* já removido */ }
+        return enviar(res, 400, views.importarPage(sess, sess.csrf_token, null, erro.message));
+      }
+
+      const removidos = importacaoMod.limparAntigos();
+      const aviso = `${resultado.inseridos} inseridos, ${resultado.atualizados} atualizados, ` +
+        `${resultado.ignorados} inalterados, ${resultado.erros} erros. ` +
+        `${removidos} arquivo(s) antigo(s) limpo(s).`;
+
+      return redirecionar(res, '/admin/importar?aviso=' + encodeURIComponent(aviso));
     }
 
     if (caminho === '/admin/usuarios' && req.method === 'GET') {
@@ -600,6 +715,13 @@ const servidor = http.createServer(async (req, res) => {
     }
   }
 });
+
+try {
+  const removidos = importacaoMod.limparAntigos();
+  if (removidos > 0) console.log(`${removidos} importação(ões) antiga(s) removida(s).`);
+} catch (erro) {
+  console.error('[ERRO] Limpeza de importações:', erro.message);
+}
 
 servidor.listen(PORTA, () => {
   console.log(`Acerto de CD rodando em http://localhost:${PORTA}`);

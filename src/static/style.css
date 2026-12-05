@@ -214,6 +214,15 @@ textarea {
 
 textarea { resize: vertical; }
 
+input[type="file"] {
+  width: 100%;
+  padding: 12px;
+  border: 1px dashed var(--borda);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--texto);
+}
+
 input:focus,
 select:focus,
 textarea:focus {
