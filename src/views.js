@@ -32,6 +32,11 @@ function mensagem(tipo, texto) {
   return `<div class="aviso aviso-${tipo}">${esc(texto)}</div>`;
 }
 
+function campoInfo(rotulo, valor) {
+  const texto = valor === null || valor === undefined || valor === '' ? '—' : esc(valor);
+  return `<div class="info-item"><span>${rotulo}</span><strong>${texto}</strong></div>`;
+}
+
 function seloEstado(estado) {
   const info = ESTADOS[estado] || { nome: estado, classe: 'neutro' };
   return `<span class="selo ${info.classe}">${esc(info.nome)}</span>`;
@@ -233,9 +238,6 @@ function novoPacotePage(sessao, numero, csrf, erro, etapa) {
 }
 
 function pesquisarPage(sessao, termo, resultados) {
-  const campoInfo = (rotulo, valor) =>
-    `<div class="info-item"><span>${rotulo}</span><strong>${valor === null || valor === undefined || valor === '' ? '—' : esc(valor)}</strong></div>`;
-
   const cartoes = resultados.map(pacote => {
     const historico = (pacote.historico || []).map(h => `<tr>
       <td>${esc(h.criado_em)}</td>
@@ -357,23 +359,35 @@ function pacotesPage(sessao, pacotes, filtro) {
     <a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>`);
 }
 
-function pacotePage(sessao, pacote, atribuicao, acertadores, observacao, historico, csrf, aviso, erro) {
+function pacotePage(sessao, pacote, atribuicao, acertadores, csrf, aviso, erro) {
   const opcoes = acertadores.map(a =>
     `<option value="${a.id}" ${atribuicao && atribuicao.usuario_id === a.id ? 'selected' : ''}>${esc(a.nome)}</option>`
   ).join('');
-
-  const historicoLinhas = historico.map(h => `<tr>
-    <td>${esc(h.criado_em)}</td>
-    <td>${esc(ACOES[h.acao] || h.acao)}</td>
-    <td>${esc(h.usuario)}</td>
-    <td>${esc(h.detalhes || '')}</td>
-  </tr>`).join('');
 
   return layout('Pacote ' + pacote.numero, sessao, `
     <h1>Pacote ${esc(pacote.numero)}</h1>
     <p class="subtitulo">${seloEstado(pacote.estado)} &nbsp; CD: <strong>${esc(pacote.cd)}</strong> &nbsp; Relações: <strong>${pacote.relacoes ?? 0}</strong></p>
     ${mensagem('ok', aviso)}
     ${mensagem('erro', erro)}
+
+    <section class="cartao cartao-azul">
+      <h2>Informações do pacote</h2>
+      <div class="grade-info">
+        ${campoInfo('CD', pacote.cd)}
+        ${campoInfo('Relações', String(pacote.relacoes ?? 0))}
+        ${campoInfo('Situação', ESTADOS[pacote.estado]?.nome || pacote.estado)}
+        ${campoInfo('Responsável', atribuicao ? atribuicao.nome : null)}
+        ${campoInfo('Criado em', pacote.criado_em)}
+        ${campoInfo('Atualizado em', pacote.atualizado_em)}
+        ${campoInfo('Criado por', pacote.criado_por_nome)}
+        ${campoInfo('Fechado em', pacote.fechado_em)}
+        ${campoInfo('Fechado por', pacote.fechado_por_nome)}
+        ${campoInfo('Importação', pacote.importacao_nome)}
+        ${campoInfo('Excluído em', pacote.excluido_em)}
+        ${campoInfo('Excluído por', pacote.excluido_por_nome)}
+        ${campoInfo('Motivo da exclusão', pacote.motivo_exclusao)}
+      </div>
+    </section>
 
     ${pacote.excluido ? `
     <section class="cartao cartao-vermelho">
@@ -404,15 +418,6 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, observacao, histori
         : ''}
     </section>`}
 
-    <section class="cartao cartao-amarelo">
-      <h2>Observação do acertador</h2>
-      ${observacao ? `
-        <p class="obs-texto">${esc(observacao.texto)}</p>
-        <p class="ajuda">Situação: ${observacao.situacao === 'resolvida' ? 'Resolvida' : 'Em aberto'} · por ${esc(observacao.usuario_nome)} · ${esc(observacao.criado_em)}</p>
-        ${observacao.resolvida_em ? `<p class="ajuda">Resolvida em ${esc(observacao.resolvida_em)}</p>` : ''}
-      ` : '<p class="vazio">Nenhuma observação registrada.</p>'}
-    </section>
-
     ${pacote.estado === 'aguardando_fechamento' && !pacote.excluido ? `
     <section class="cartao cartao-verde">
       <h2>Fechamento</h2>
@@ -442,13 +447,8 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, observacao, histori
       </form>
     </section>` : ''}
 
-    <section class="cartao cartao-neutro">
-      <h2>Histórico</h2>
-      <table>
-        <thead><tr><th>Data</th><th>O que aconteceu</th><th>Quem</th><th>Detalhes</th></tr></thead>
-        <tbody>${historicoLinhas || '<tr><td colspan="4">Nenhuma alteração registrada.</td></tr>'}</tbody>
-      </table>
-    </section>
+    <p class="ajuda">Para ver a observação do acertador e o histórico completo, use a tela de Pesquisar.</p>
+    <a class="botao secundario" href="/admin/pesquisar?q=${encodeURIComponent(pacote.numero)}">Ver observação e histórico</a>
     <a class="botao secundario" href="/admin/pacotes">Voltar para pacotes</a>`);
 }
 

@@ -103,6 +103,25 @@ function pesquisarPacotes(termo) {
   `).all(...valores);
 }
 
+// Completa o pacote com nomes de usuários e arquivo de importação, para a tela de designação.
+function enriquecerPacote(pacote) {
+  if (!pacote) return pacote;
+  const nomePorId = id => id
+    ? (db.prepare('SELECT nome FROM usuarios WHERE id = ?').get(id)?.nome ?? null)
+    : null;
+
+  return {
+    ...pacote,
+    criado_por_nome: nomePorId(pacote.criado_por),
+    fechado_por_nome: nomePorId(pacote.fechado_por),
+    excluido_por_nome: nomePorId(pacote.excluido_por),
+    importacao_nome: pacote.importacao_id
+      ? (db.prepare('SELECT nome_arquivo_original FROM importacoes WHERE id = ?')
+          .get(pacote.importacao_id)?.nome_arquivo_original ?? null)
+      : null
+  };
+}
+
 function listarAcertadores() {
   return db.prepare(`
     SELECT id, nome, login
@@ -209,6 +228,7 @@ module.exports = {
   atribuicaoAtual,
   pacoteDoAcertador,
   pesquisarPacotes,
+  enriquecerPacote,
   listarAcertadores,
   historicoDoPacote,
   pacotesDoAcertador,

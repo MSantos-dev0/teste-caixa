@@ -412,11 +412,9 @@ const servidor = http.createServer(async (req, res) => {
       }
       return enviar(res, status, views.pacotePage(
         sess,
-        pacote,
+        pacotesMod.enriquecerPacote(pacote),
         pacotesMod.atribuicaoAtual(pacote.id),
         pacotesMod.listarAcertadores(),
-        observacoesMod.observacaoRecente(pacote.id),
-        pacotesMod.historicoDoPacote(pacote.id),
         sess.csrf_token,
         aviso,
         erro

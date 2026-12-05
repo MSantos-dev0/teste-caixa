@@ -63,7 +63,7 @@ A única regra que vale para **todos** os administradores, sem exceção, é nã
 - O sistema obriga a trocar a senha no primeiro acesso.
 - Histórico registra criação de usuário, troca de senha e mudança de situação.
 - Cadastro rápido: o administrador digita só o número do pacote. Se o número já estiver na base, o pacote é aberto; se não estiver, ele preenche somente o CD.
-- Designação de acertador e troca de responsável, sem apagar a atribuição anterior.
+- Designação de acertador e troca de responsável, sem apagar a atribuição anterior. A tela de designação mostra **todos os dados do pacote**; observação e histórico ficam somente na tela de Pesquisa, com um atalho para ela.
 - O pacote designado aparece na hora na tela "Meus pacotes" do acertador.
 - Lista de pacotes com filtros: todos, abertos, aguardando, fechados e sem responsável.
 - Pesquisa por número do pacote, CD ou responsável, mostrando todas as informações e o histórico de cada pacote.
