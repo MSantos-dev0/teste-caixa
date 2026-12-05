@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { db, pastaStorage } = require('./db');
+const pacotesMod = require('./pacotes');
 
 const MESES_RETENCAO = 5;
 const COLUNAS = { pacote: 'Pac', rota: 'Rota', relacoes: 'NumPedLib' };
@@ -181,26 +182,17 @@ function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
             INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
           `).run(importacaoId, numeroLinha,
             `Pacote ${numero} não foi excluído automaticamente (${motivoAutomatico}) porque possui dados manuais.`);
-        } else if (!pacote.excluido) {
-          db.prepare(`
-            UPDATE pacotes
-               SET excluido = 1, excluido_em = datetime('now', 'localtime'),
-                   excluido_por = NULL, motivo_exclusao = ?,
-                   atualizado_em = datetime('now', 'localtime')
-             WHERE id = ?
-          `).run(motivoAutomatico, pacote.id);
-          registrar(usuarioId, pacote.id, 'pacote_excluido', `Motivo: ${motivoAutomatico}`);
+        } else {
+          const excluido = pacotesMod.excluirPacotePermanentemente(
+            pacote.id, usuarioId, motivoAutomatico, false
+          );
+          if (!excluido.ok) {
+            db.prepare(`
+              INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
+            `).run(importacaoId, numeroLinha, `Falha ao excluir ${numero}: ${excluido.motivo}`);
+            resumo.erros++;
+          }
         }
-      } else if (pacote.excluido &&
-                 String(pacote.motivo_exclusao || '').startsWith('Automático:')) {
-        db.prepare(`
-          UPDATE pacotes
-             SET excluido = 0, excluido_em = NULL, excluido_por = NULL,
-                 motivo_exclusao = NULL, atualizado_em = datetime('now', 'localtime')
-           WHERE id = ?
-        `).run(pacote.id);
-        registrar(usuarioId, pacote.id, 'pacote_restaurado',
-          'Pacote restaurado automaticamente pela importação.');
       }
     }
 

@@ -183,39 +183,33 @@ function atribuir(pacoteId, usuarioId, atribuidoPor) {
   return { mudou: true, anterior: atual, nome: acertador.nome };
 }
 
-// Exclusão lógica: o pacote sai das listas, mas dados e histórico permanecem.
-function excluirPacote(pacoteId, usuarioId, motivo) {
+// Exclusão permanente: apaga o pacote e tudo que está ligado a ele.
+// Fica apenas um registro global da exclusão, para auditoria.
+function excluirPacotePermanentemente(pacoteId, usuarioId, motivo, usarTransacao = true) {
   const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
   if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
-  if (pacote.excluido) return { ok: false, motivo: 'Este pacote já está excluído.' };
 
-  db.prepare(`
-    UPDATE pacotes
-       SET excluido = 1,
-           excluido_em = datetime('now', 'localtime'),
-           excluido_por = ?,
-           motivo_exclusao = ?,
-           atualizado_em = datetime('now', 'localtime')
-     WHERE id = ?
-  `).run(usuarioId, motivo, pacoteId);
+  if (usarTransacao) db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM historico WHERE pacote_id = ?').run(pacoteId);
+    db.prepare('DELETE FROM observacoes WHERE pacote_id = ?').run(pacoteId);
+    db.prepare('DELETE FROM atribuicoes WHERE pacote_id = ?').run(pacoteId);
+    db.prepare('DELETE FROM ocorrencias WHERE pacote_id = ?').run(pacoteId);
+    db.prepare('DELETE FROM pacotes WHERE id = ?').run(pacoteId);
 
-  return { ok: true };
-}
+    db.prepare(`
+      INSERT INTO historico (pacote_id, usuario_id, acao, detalhes)
+      VALUES (NULL, ?, 'pacote_excluido', ?)
+    `).run(
+      usuarioId ?? null,
+      `Pacote ${pacote.numero} (${pacote.cd}) excluído permanentemente. Motivo: ${motivo}`
+    );
 
-function restaurarPacote(pacoteId) {
-  const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
-  if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
-  if (!pacote.excluido) return { ok: false, motivo: 'Este pacote não está excluído.' };
-
-  db.prepare(`
-    UPDATE pacotes
-       SET excluido = 0,
-           excluido_em = NULL,
-           excluido_por = NULL,
-           motivo_exclusao = NULL,
-           atualizado_em = datetime('now', 'localtime')
-     WHERE id = ?
-  `).run(pacoteId);
+    if (usarTransacao) db.exec('COMMIT');
+  } catch (erro) {
+    if (usarTransacao) db.exec('ROLLBACK');
+    throw erro;
+  }
 
   return { ok: true };
 }
@@ -233,6 +227,5 @@ module.exports = {
   historicoDoPacote,
   pacotesDoAcertador,
   atribuir,
-  excluirPacote,
-  restaurarPacote
+  excluirPacotePermanentemente
 };

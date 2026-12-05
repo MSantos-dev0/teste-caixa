@@ -140,18 +140,11 @@ BEGIN
   SELECT RAISE(ABORT, 'Pacote fechado nao pode voltar para outro estado.');
 END;
 
-CREATE TRIGGER IF NOT EXISTS historico_impedir_edicao
-BEFORE UPDATE ON historico
-BEGIN
-  SELECT RAISE(ABORT, 'O historico nao pode ser editado.');
-END;
-
-CREATE TRIGGER IF NOT EXISTS historico_impedir_exclusao
-BEFORE DELETE ON historico
-BEGIN
-  SELECT RAISE(ABORT, 'O historico nao pode ser apagado.');
-END;
 `);
+
+// A exclusão de pacote agora é permanente: o histórico do pacote vai junto.
+db.exec('DROP TRIGGER IF EXISTS historico_impedir_edicao');
+db.exec('DROP TRIGGER IF EXISTS historico_impedir_exclusao');
 
 // Bancos criados antes da exclusão lógica recebem as colunas novas.
 const colunasPacotes = db.prepare('PRAGMA table_info(pacotes)').all().map(coluna => coluna.name);

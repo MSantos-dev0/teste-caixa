@@ -584,36 +584,14 @@ const servidor = http.createServer(async (req, res) => {
 
       let resultado;
       try {
-        resultado = pacotesMod.excluirPacote(pacoteId, sess.usuario_id, motivo);
+        resultado = pacotesMod.excluirPacotePermanentemente(pacoteId, sess.usuario_id, motivo);
       } catch (erro) {
         return renderPacote(pacoteId, null, erro.message, 500);
       }
       if (!resultado.ok) return renderPacote(pacoteId, null, resultado.motivo, 400);
 
-      registrar(sess.usuario_id, pacoteId, 'pacote_excluido', `Motivo: ${motivo}`);
       return redirecionar(res,
-        `/admin/pacotes/${pacoteId}?aviso=${encodeURIComponent('Pacote excluído.')}`);
-    }
-
-    const restaurar = caminho.match(/^\/admin\/pacotes\/(\d+)\/restaurar$/);
-    if (restaurar && req.method === 'POST') {
-      const pacoteId = Number(restaurar[1]);
-      const dados = await formulario(req);
-      if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
-        return renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
-      }
-
-      let resultado;
-      try {
-        resultado = pacotesMod.restaurarPacote(pacoteId);
-      } catch (erro) {
-        return renderPacote(pacoteId, null, erro.message, 500);
-      }
-      if (!resultado.ok) return renderPacote(pacoteId, null, resultado.motivo, 400);
-
-      registrar(sess.usuario_id, pacoteId, 'pacote_restaurado', 'Pacote restaurado pelo administrador.');
-      return redirecionar(res,
-        `/admin/pacotes/${pacoteId}?aviso=${encodeURIComponent('Pacote restaurado.')}`);
+        '/admin/pacotes?aviso=' + encodeURIComponent('Pacote excluído permanentemente.'));
     }
 
     // ---------- Area do acertador ----------

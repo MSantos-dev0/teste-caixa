@@ -67,18 +67,17 @@ A única regra que vale para **todos** os administradores, sem exceção, é nã
 - O pacote designado aparece na hora na tela "Meus pacotes" do acertador.
 - Lista de pacotes com filtros: todos, abertos, aguardando, fechados e sem responsável.
 - Pesquisa por número do pacote, CD ou responsável, mostrando todas as informações e o histórico de cada pacote.
-- Histórico de cada pacote na tela de detalhe.
+- Histórico de cada pacote na tela de Pesquisa.
 - Aba "Por que não foi passado?" para o acertador registrar e atualizar a observação.
 - Botão "Passado para o caixa": sem observação passa direto; com observação pergunta se a pendência foi resolvida e barra se a resposta for "não".
 - Observação marcada como resolvida, com data e quem confirmou.
 - Devolução para Aberto somente pelo administrador e com motivo; a observação volta a ficar editável.
 - Fechamento manual pelo administrador. Pacote fechado não volta: a trava também existe no banco.
-- Exclusão de pacote pelo administrador, com motivo obrigatório. O pacote sai das listas e das contagens, mas dados e histórico são preservados e podem ser restaurados pela aba "Excluídos".
+- Exclusão **permanente** de pacote pelo administrador, com motivo obrigatório. O pacote, os dados ligados a ele e o histórico daquele pacote são apagados. Não existe restauração; fica apenas um registro global da exclusão para auditoria.
 - Importação de arquivos **CSV** exportados pelo sistema. Por enquanto, somente CSV; Excel pode ser acrescentado depois.
 - Da planilha, usamos somente **Pac**, **Rota** (nome do CD) e **NumPedLib** (relações). As 118 colunas completas são salvas em cópia bruta para uso futuro.
 - Pacote repetido é **atualizado** (CD e relações), sem mexer em responsável, observação, estado nem histórico.
-- **NumPedLib = 0** e rotas que não contêm "CD" entram como excluídos automaticamente, com motivo. Se o pacote tiver responsável, observação ou não estiver aberto, ele **não** é excluído: o motivo vira aviso na importação.
-- Se um pacote excluído automaticamente voltar com valor válido e rota de CD, ele é **restaurado automaticamente**.
+- **NumPedLib = 0** e rotas que não contêm "CD" são **apagados permanentemente** na importação. Se o pacote tiver responsável, observação ou não estiver aberto, ele **não** é apagado: o motivo vira aviso na importação.
 - Cada arquivo fica salvo em `storage/importacoes/`. Após **5 meses**, o arquivo e a cópia bruta são apagados automaticamente (na inicialização e a cada importação). Os pacotes e o histórico permanecem.
 - Busca instantânea nas listas, consulta do número enquanto digita e mostrar/ocultar senha.
 
@@ -101,10 +100,9 @@ Regras gravadas no próprio banco:
 
 - número de pacote e login são únicos;
 - um pacote fechado não pode voltar a outro estado;
-- o histórico não pode ser editado nem apagado;
 - só uma atribuição ativa por pacote;
 - só uma observação em aberto por pacote;
-- pacote excluído fica marcado, mas não apaga nada do histórico.
+- quando o pacote é excluído, seus registros ligados (atribuições, observações e histórico do pacote) são apagados junto, restando o registro global da exclusão.
 
 ## Segurança
 
