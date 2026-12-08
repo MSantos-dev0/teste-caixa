@@ -4,10 +4,10 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 
 ## Estado atual
 
-- **Etapa:** desenvolvimento do MVP concluído; projeto em fase de manutenção e melhorias pontuais.
-- **Situação do Git:** branch `main` sincronizada com `origin/main` até o commit `fd91147`.
+- **Etapa:** migração para frontend HTML/CSS/JavaScript puro em andamento, na branch `migracao-web-pura`. O nome do site agora é **Caixa Log**.
+- **Situação do Git:** branch `migracao-web-pura` com as alterações da migração. Tag `antes-migracao-web-pura` marca o estado anterior. Sem push.
 - **Servidor:** inicia com `npm start` em `http://localhost:3000`. O servidor pode parar de forma inesperada no Windows; confirmar com uma requisição antes de continuar.
-- **Banco local (snapshot recente):** 35 pacotes, 14 usuários (4 ativos), 8 importações, 1.041 linhas brutas e 276 registros de histórico. Os números mudam com o uso.
+- **Banco local (snapshot recente):** 1.867 pacotes (1.865 abertos, 1 aguardando, 1 fechado), 18 usuários, 14 importações e 14.317 registros no histórico. Os números mudam com o uso.
 
 ### Já está funcionando
 
@@ -25,6 +25,12 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - Importação de CSV com as colunas `Pac`, `Rota` e `NumPedLib`, cópia bruta integral salva e limpeza automática após 5 meses.
 - Tema escuro com menu lateral e interface responsiva.
 - Página estática no GitHub Pages com a apresentação do projeto.
+- Frontend em HTML/CSS/JavaScript puro em `/app/`, usando a API em `/api`.
+- Nome **Caixa Log**, menu fixo, botão voltar ao topo, scroll reveal e realce no hover.
+- Planilha usa **NumPed** para relações, **Valor** para valor do pacote, **Acert Ini** para passar ao caixa e **Fecham caixa** para fechar.
+- Seção **Fechados no caixa** e contagem de **Abertos no Acerto** apenas com responsável designado.
+- Tela de **Acertadores** com contagem por pessoa e símbolo ⚠ quando há observação.
+- Perfil **DEV**: acesso total e exclusividade para criar e apagar usuários; ao apagar, os vínculos são preservados com usuário técnico interno.
 
 ### Parcialmente implementado
 
@@ -47,6 +53,7 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 
 | Commit | Alteração |
 |---|---|
+| ver `git log` | Migração para HTML/CSS/JS puro, nome Caixa Log, novas colunas da planilha, perfil DEV, apagamento de usuários, tela de Acertadores e efeitos visuais. |
 | `fd91147` | Corrigiu a primeira observação do acertador, removeu o campo de motivo da exclusão e escondeu o histórico até o clique. |
 | `de9bca3` | Tornou a exclusão permanente, inclusive para exclusões automáticas da importação. |
 | `0c80744` | Moveu observação e histórico para a tela de Pesquisa e ampliou os dados na tela de designação. |
@@ -78,12 +85,11 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 
 ## Próximas tarefas
 
-1. Confirmar com o usuário se deseja manter apenas CSV ou adicionar `.xlsx` quando houver exemplo real.
-2. Se autorizado, implementar importação de Excel preservando as regras atuais de `Pac`, `Rota` e `NumPedLib`.
-3. Definir com a TI hospedagem, HTTPS, backup e retenção antes de pensar em produção.
-4. Criar uma suíte de testes versionada, pelo menos para login/permissões, importação e regras de pacote.
-5. Atualizar `docs/README.md` para remover o texto "primeiro corte" e a seção "Próximas partes" desatualizada.
-6. Realizar testes com acertadores reais do setor e ajustar textos/fluxos conforme o retorno.
+1. Confirmar se a planilha Excel (`.xlsx`) será enviada e, se sim, adicionar esse formato mantendo as regras de `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`.
+2. Definir com a TI hospedagem, HTTPS, backup e retenção antes de pensar em produção.
+3. Criar uma suíte de testes versionada, pelo menos para login/permissões, importação e regras de pacote.
+4. Realizar testes com acertadores reais do setor e ajustar textos/fluxos conforme o retorno.
+5. Revisar se o usuário técnico interno deve continuar oculto ou virar um perfil visível apenas para auditoria.
 
 ## Decisões técnicas
 
@@ -91,7 +97,7 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 |---|---|
 | Node.js puro + SQLite nativo | PHP/Composer não estavam disponíveis; assim não há instalação de dependências. |
 | Monólito com rotas em `server.js` | Simples de manter e adequado ao porte do sistema. |
-| Permissões por perfil, não por usuário | Todos os administradores devem ter exatamente as mesmas funções. |
+| Permissões por perfil, não por usuário | DEV tem acesso total; administrador tem os demais recursos; acertador vê só seus pacotes. |
 | Exclusão permanente | Pedido explícito do usuário; substituiu a exclusão lógica anterior. |
 | Registro global da exclusão no histórico | Mantém auditoria mesmo depois de apagar o pacote e seu histórico. |
 | Retenção de 5 meses para arquivo e linhas brutas | Pedido do usuário; os pacotes permanecem no sistema. |
@@ -99,6 +105,12 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 | Histórico só após clique | Evita poluir as telas de pesquisa e do acertador. |
 | GitHub como histórico permanente | Usuário solicitou; push somente mediante autorização. |
 | `storage/` fora do Git | Contém banco e senhas locais; nunca deve ser publicado. |
+| Somente DEV cria/apaga usuários | Pedido do usuário; perfis comuns não gerenciam contas. |
+| Usuário técnico interno ao apagar contas | Preserva atribuições, observações, importações e histórico sem apagar dados reais. |
+| Frontend estático + API Node | Permite HTML/CSS/JS puro no navegador sem perder login, banco, CSRF, upload e regras. |
+| Relações em `NumPed` e valor em `Valor` | Novo layout da planilha informado pelo usuário. |
+| `Acert Ini` e `Fecham caixa` movem o pacote automaticamente | Novo fluxo solicitado; pacote fechado nunca volta. |
+| Nome Caixa Log e efeitos visuais | Identidade nova pedida pelo usuário; mantido o tema escuro anterior. |
 
 ## Continuidade entre sessões
 

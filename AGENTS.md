@@ -2,7 +2,7 @@
 
 ## 1. O que é este projeto
 
-Sistema web interno do setor **Acerto de CD** da **Tambasa Atacadista**. Ele centraliza o controle dos pacotes enviados aos Centros de Distribuição: cadastro pelo número do pacote, distribuição entre acertadores, registro do motivo de uma pendência, passagem para o caixa, devolução, fechamento e exclusão de pacotes.
+O site se chama **Caixa Log** e atende o setor **Acerto de CD** da **Tambasa Atacadista**. Ele centraliza o controle dos pacotes enviados aos Centros de Distribuição: cadastro pelo número do pacote, distribuição entre acertadores, registro do motivo de uma pendência, passagem para o caixa, devolução, fechamento e exclusão de pacotes.
 
 O novo sistema é independente da planilha antiga de controle. O GitHub Pages serve apenas uma **página estática de apresentação**; o sistema funcional roda em um servidor Node.js.
 
@@ -15,7 +15,8 @@ O novo sistema é independente da planilha antiga de controle. O GitHub Pages se
 | `node:http` | Servidor HTTP e rotas, escritos à mão em `server.js` |
 | `node:crypto` | Hash de senha (scrypt) e tokens de sessão/CSRF |
 | JavaScript CommonJS (`require`) | Padrão de módulos usado em todo o projeto |
-| HTML + CSS + JavaScript local | Interface. Tema escuro com menu lateral |
+| HTML5 + CSS3 + JavaScript puro | Duas interfaces: HTML gerado no servidor (`src/views.js`) e frontend estático em `web/`, que consome `/api` |
+| Módulos JavaScript (`type="module"`) | Organização do frontend em `web/assets/js/` |
 | Git + GitHub | Histórico e armazenamento do código |
 | GitHub Pages | Página pública estática em `index.html` |
 
@@ -33,6 +34,12 @@ O novo sistema é independente da planilha antiga de controle. O GitHub Pages se
 ├── server.js              # Servidor HTTP, rotas, autorização e tratamento de upload
 ├── docs/
 │   └── README.md          # Manual de uso (pode ter trechos antigos; AGENTS/PROGRESSO são a referência)
+├── web/                   # Frontend em HTML/CSS/JS puro (interface nova)
+│   ├── index.html         # Login
+│   ├── pages/*.html       # Páginas do sistema
+│   └── assets/
+│       ├── css/style.css  # Mesmo tema escuro da interface original
+│       └── js/            # api.js, ui.js e app.js (módulos)
 ├── src/
 │   ├── db.js              # Cria o banco, tabelas, índices e migrações simples
 │   ├── seguranca.js       # Hash de senha, tokens, escape de HTML, comparação segura
@@ -41,6 +48,7 @@ O novo sistema é independente da planilha antiga de controle. O GitHub Pages se
 │   ├── pacotes.js         # Consultas e regras de pacotes, atribuição e exclusão
 │   ├── observacoes.js     # Regras de observação, passagem, devolução e fechamento
 │   ├── importacao.js      # Leitura de CSV, regras automáticas e limpeza dos 5 meses
+│   ├── usuarios.js        # Apagamento de usuários preservando vínculos
 │   ├── seed.js            # Cria contas iniciais e gera senhas locais
 │   └── static/
 │       ├── style.css      # Tema escuro, menu lateral, cartões e tabelas
@@ -60,7 +68,10 @@ node src/seed.js
 npm start
 ```
 
-Depois abrir `http://localhost:3000`.
+Depois abrir:
+
+- `http://localhost:3000/` — interface original gerada no servidor;
+- `http://localhost:3000/app/` — interface em HTML/CSS/JavaScript puro.
 
 - `seed.js` cria as contas iniciais e grava senhas geradas em `storage/credenciais-iniciais.txt`.
 - O arquivo de credenciais **não é servido pelo navegador** e **não vai para o Git**.
@@ -100,7 +111,12 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 - Não apagar arquivos ou funcionalidades que já funcionam sem pedir.
 - Pacote **fechado não volta** para outro estado; a trava existe no banco.
 - Exclusão de pacote é **permanente**: apaga pacote, atribuições, observações e histórico daquele pacote. Fica um registro global da exclusão.
-- Na importação, `NumPedLib = 0` e rotas sem "CD" são apagados permanentemente, **exceto** se houver dado manual (responsável, observação ou estado diferente de aberto).
+- Na importação, relações vêm da coluna **NumPed**; a antiga `NumPedLib` não é usada.
+- **NumPed = 0** e rotas sem "CD" são apagados permanentemente, **exceto** se houver dado manual (responsável, observação ou estado diferente de aberto).
+- Coluna **Valor** vira valor em reais do pacote (`valor_cents`).
+- **Acert Ini** preenchido passa o pacote para "Aguardando fechamento no caixa"; **Fecham caixa** preenchido fecha o pacote na seção "Fechados no caixa". Nunca reabrir um pacote fechado.
+- **Abertos no Acerto** conta somente pacotes com responsável ativo.
+- **Somente o perfil DEV** cria e apaga usuários. Administradores têm acesso aos demais recursos, mas não gerenciam usuários.
 - A importação aceita somente **CSV** por enquanto.
 - NetTerm **não tem integração automática**. Não fazer consultas em massa de números de pacote.
 - Transflow é alimentado por exportação manual de CSV; ocorrências completas ainda não foram implementadas.
@@ -111,9 +127,9 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 ## 8. Funcionalidades existentes
 
 - Login, sessão de 8 horas, hash de senha, CSRF e troca obrigatória no primeiro acesso.
-- Dois perfis: **administrador** (acesso completo) e **acertador** (somente seus pacotes).
-- Todos os administradores têm as mesmas funções; permissão é por perfil, não por nome.
-- Painel com contadores: **Abertos do Acerto**, **Aguardando fechamento no caixa**, Fechados, Sem responsável.
+- Três perfis: **DEV** (acesso total e único que cria/apaga usuários), **administrador** (demais recursos) e **acertador** (somente seus pacotes).
+- Permissão é por perfil, não por nome de usuário.
+- Painel com contadores: **Abertos no Acerto** (somente designados), **Aguardando fechamento no caixa**, Fechados, **Fechados no caixa** e Sem responsável.
 - Cadastro rápido de pacote pelo número; preenchimento manual do CD quando não encontrado.
 - Lista de pacotes com filtros e busca instantânea nas tabelas.
 - Tela de **Pesquisar** por número, CD ou responsável, com todas as informações do pacote; histórico aparece só ao clicar em **"Ver histórico completo"**.
@@ -122,9 +138,11 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 - Botão **"Passado para o caixa"**: sem observação passa direto; com observação pergunta se a pendência foi resolvida e barra se a resposta for "não".
 - Devolução para Aberto só pelo administrador, com motivo; fechamento manual; pacote fechado não volta.
 - Exclusão permanente sem campo de motivo, apenas confirmação.
-- Importação de CSV: colunas `Pac`, `Rota` e `NumPedLib`; cópia bruta integral das linhas salva no banco.
+- Importação de CSV: colunas `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`; cópia bruta integral das linhas salva no banco.
 - Arquivos e cópias brutas apagados após 5 meses; pacotes permanecem.
-- Tema escuro, menu lateral, avatar e botões coloridos por ação.
+- Tela de **Acertadores** com quantidade de pacotes por pessoa e símbolo **⚠** quando há observação.
+- Apagamento de usuários pelo DEV, preservando vínculos com usuário técnico interno.
+- Nome do site **Caixa Log**, menu fixo, botão voltar ao topo, scroll reveal e realce no hover.
 
 ## 9. Banco de dados
 
@@ -134,7 +152,7 @@ Arquivo: `storage/aplicacao.db` (SQLite). Tabelas principais:
 |---|---|
 | `usuarios` | nome, login, senha com hash, perfil, situação |
 | `sessoes` | token, CSRF, validade |
-| `pacotes` | número, CD, relações, estado, datas, fechamento, exclusão |
+| `pacotes` | número, CD, relações (`NumPed`), valor em centavos (`Valor`), estado, datas, fechamento, exclusão |
 | `atribuicoes` | histórico de responsáveis; uma ativa por pacote |
 | `observacoes` | texto do acertador, situação (em aberto/resolvida) |
 | `historico` | auditoria das operações |

@@ -15,6 +15,8 @@ const ACOES = {
   observacao_resolvida: 'Pendência resolvida',
   observacao_reaberta: 'Observação reaberta',
   passado_caixa: 'Passado para o caixa',
+  passado_caixa_importacao: 'Passado para o caixa pela planilha',
+  pacote_fechado_importacao: 'Fechado pela planilha',
   devolvido: 'Devolvido para Aberto',
   pacote_fechado: 'Pacote fechado',
   pacote_excluido: 'Pacote excluído',
@@ -30,6 +32,11 @@ const ACOES = {
 function mensagem(tipo, texto) {
   if (!texto) return '';
   return `<div class="aviso aviso-${tipo}">${esc(texto)}</div>`;
+}
+
+function formatarValor(cents) {
+  const valor = (Number(cents || 0) / 100);
+  return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 function campoInfo(rotulo, valor) {
@@ -65,7 +72,7 @@ function layout(titulo, sessao, conteudo) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${esc(titulo)} — Acerto de CD</title>
+  <title>${esc(titulo)} — Caixa Log</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>`;
 
@@ -75,32 +82,38 @@ function layout(titulo, sessao, conteudo) {
 <main class="area-login">
 ${conteudo}
 </main>
-<p class="rodape-login">Acerto de CD · Tambasa Atacadista · uso interno</p>
+<p class="rodape-login">Caixa Log · Tambasa Atacadista · uso interno</p>
+<button class="botao-topo" id="botao-topo" aria-label="Voltar ao topo">↑</button>
 <script src="/static/app.js" defer></script>
 </body>
 </html>`;
   }
 
-  const itens = sessao.perfil === 'administrador'
-    ? [
-        ['/', 'Painel'],
-        ['/admin/pacotes', 'Pacotes'],
-        ['/admin/pesquisar', 'Pesquisar'],
-        ['/admin/importar', 'Importar'],
-        ['/admin/usuarios', 'Usuários']
-      ]
-    : [['/', 'Meus pacotes']];
+  const baseAdmin = [
+    ['/', 'Painel'],
+    ['/admin/pacotes', 'Pacotes'],
+    ['/admin/pesquisar', 'Pesquisar'],
+    ['/admin/acertadores', 'Acertadores'],
+    ['/admin/importar', 'Importar']
+  ];
+  const itens = sessao.perfil === 'dev'
+    ? [...baseAdmin, ['/admin/usuarios', 'Usuários']]
+    : sessao.perfil === 'administrador'
+      ? baseAdmin
+      : [['/', 'Meus pacotes']];
 
   const links = itens.map(([href, nome]) => `<a href="${href}">${nome}</a>`).join('');
-  const seloPerfil = sessao.perfil === 'administrador'
-    ? '<span class="perfil perfil-admin">Administrador</span>'
-    : '<span class="perfil perfil-acertador">Acertador</span>';
+  const seloPerfil = sessao.perfil === 'dev'
+    ? '<span class="perfil perfil-dev">DEV</span>'
+    : sessao.perfil === 'administrador'
+      ? '<span class="perfil perfil-admin">Administrador</span>'
+      : '<span class="perfil perfil-acertador">Acertador</span>';
 
   return `${cabecalho}
 <body>
 <div class="app">
   <aside class="lateral">
-    <a class="logo" href="/"><span>Acerto</span> de CD</a>
+    <a class="logo" href="/"><span>Caixa</span> Log</a>
     <div class="busca-lateral">
       <input id="busca-menu" type="text" data-filtro-menu placeholder="Buscar no menu..." aria-label="Buscar no menu">
     </div>
@@ -125,6 +138,7 @@ ${conteudo}
     </main>
   </div>
 </div>
+<button class="botao-topo" id="botao-topo" aria-label="Voltar ao topo">↑</button>
 <script src="/static/app.js" defer></script>
 </body>
 </html>`;
@@ -133,7 +147,7 @@ ${conteudo}
 function loginPage(csrf, erro) {
   return layout('Entrar', null, `
     <section class="cartao central cartao-azul">
-      <h1>Acerto de CD</h1>
+      <h1>Caixa Log</h1>
       <p class="subtitulo">Sistema interno — Tambasa Atacadista</p>
       ${mensagem('erro', erro)}
       <form method="post" action="/login">
@@ -151,9 +165,10 @@ function loginPage(csrf, erro) {
 
 function adminHome(sessao, contadores) {
   const cartoes = [
-    ['Abertos do Acerto', contadores.abertos, 'azul'],
+    ['Abertos no Acerto', contadores.abertos, 'azul'],
     ['Aguardando fechamento no caixa', contadores.aguardando, 'amarelo'],
     ['Fechados', contadores.fechados, 'verde'],
+    ['Fechados no caixa', contadores.fechadosCaixa ?? 0, 'verde'],
     ['Sem responsável', contadores.semResponsavel, 'neutro']
   ].map(([titulo, valor, cor]) => `
     <div class="cartao-contador ${cor}">
@@ -171,9 +186,31 @@ function adminHome(sessao, contadores) {
       <div class="acoes">
         <a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>
         <a class="botao secundario" href="/admin/pacotes">Ver todos os pacotes</a>
+        <a class="botao secundario" href="/admin/acertadores">Acertadores</a>
         <a class="botao aviso-botao" href="/admin/importar">Importar planilha</a>
-        <a class="botao roxo" href="/admin/usuarios">Usuários</a>
+        ${sessao.perfil === 'dev' ? '<a class="botao roxo" href="/admin/usuarios">Usuários</a>' : ''}
       </div>
+    </section>`);
+}
+
+function acertadoresPage(sessao, acertadores) {
+  const linhas = acertadores.map(acertador => `<tr>
+    <td><strong>${esc(acertador.nome)}</strong></td>
+    <td>${esc(acertador.login)}</td>
+    <td>${acertador.total}</td>
+    <td>${acertador.com_observacao > 0
+      ? '<span class="selo amarelo">⚠ Atenção</span>'
+      : '<span class="ajuda">—</span>'}</td>
+  </tr>`).join('');
+
+  return layout('Acertadores', sessao, `
+    <h1>Acertadores</h1>
+    <p class="subtitulo">Quantidade de pacotes por acertador. O símbolo ⚠ indica que existe observação para verificar.</p>
+    <section class="cartao cartao-azul">
+      <table>
+        <thead><tr><th>Acertador</th><th>Usuário</th><th>Pacotes</th><th>Observação</th></tr></thead>
+        <tbody>${linhas || '<tr><td colspan="4">Nenhum acertador cadastrado.</td></tr>'}</tbody>
+      </table>
     </section>`);
 }
 
@@ -255,6 +292,7 @@ function pesquisarPage(sessao, termo, resultados) {
       <div class="grade-info">
         ${campoInfo('CD', pacote.cd)}
         ${campoInfo('Relações', String(pacote.relacoes ?? 0))}
+        ${campoInfo('Valor', formatarValor(pacote.valor_cents))}
         ${campoInfo('Responsável', pacote.responsavel)}
         ${campoInfo('Criado em', pacote.criado_em)}
         ${campoInfo('Atualizado em', pacote.atualizado_em)}
@@ -329,6 +367,7 @@ function pacotesPage(sessao, pacotes, filtro) {
     ['abertos', 'Abertos'],
     ['aguardando', 'Aguardando fechamento'],
     ['fechados', 'Fechados'],
+    ['fechados_caixa', 'Fechados no caixa'],
     ['sem_responsavel', 'Sem responsável']
   ];
 
@@ -340,6 +379,7 @@ function pacotesPage(sessao, pacotes, filtro) {
     <td><strong>${esc(p.numero)}</strong></td>
     <td>${esc(p.cd)}</td>
     <td>${p.relacoes ?? 0}</td>
+    <td>${formatarValor(p.valor_cents)}</td>
     <td>${seloEstado(p.estado)} ${p.excluido ? '<span class="selo vermelho">Excluído</span>' : ''}</td>
     <td>${p.responsavel ? esc(p.responsavel) : '<span class="ajuda">Sem responsável</span>'}</td>
     <td><a class="botao-link" href="/admin/pacotes/${p.id}">Ver</a></td>
@@ -353,8 +393,8 @@ function pacotesPage(sessao, pacotes, filtro) {
       <label for="filtro-rapido">Buscar na lista</label>
       <input id="filtro-rapido" type="text" data-filtro-tabela="tabela-pacotes" placeholder="Pacote, CD, responsável ou situação">
       <table id="tabela-pacotes">
-        <thead><tr><th>Pacote</th><th>CD</th><th>Relações</th><th>Situação</th><th>Responsável</th><th>Ação</th></tr></thead>
-        <tbody>${linhas || '<tr><td colspan="6">Nenhum pacote nesta lista.</td></tr>'}</tbody>
+        <thead><tr><th>Pacote</th><th>CD</th><th>Relações</th><th>Valor</th><th>Situação</th><th>Responsável</th><th>Ação</th></tr></thead>
+        <tbody>${linhas || '<tr><td colspan="7">Nenhum pacote nesta lista.</td></tr>'}</tbody>
       </table>
     </section>
     <a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>`);
@@ -376,6 +416,7 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, csrf, aviso, erro) 
       <div class="grade-info">
         ${campoInfo('CD', pacote.cd)}
         ${campoInfo('Relações', String(pacote.relacoes ?? 0))}
+        ${campoInfo('Valor', formatarValor(pacote.valor_cents))}
         ${campoInfo('Situação', ESTADOS[pacote.estado]?.nome || pacote.estado)}
         ${campoInfo('Responsável', atribuicao ? atribuicao.nome : null)}
         ${campoInfo('Criado em', pacote.criado_em)}
@@ -506,23 +547,34 @@ function pacoteAcertadorPage(sessao, pacote, observacao, historico, csrf, aviso,
 }
 
 function usuariosPage(sessao, usuarios, csrf, aviso, erro) {
+  const ehDev = sessao.perfil === 'dev';
   const linhas = usuarios.map(u => {
-    const perfil = u.perfil === 'administrador' ? 'Administrador' : 'Acertador';
+    const perfil = u.perfil === 'dev' ? 'DEV' : u.perfil === 'administrador' ? 'Administrador' : 'Acertador';
+    const classePerfil = u.perfil === 'dev' ? 'roxo' : u.perfil === 'administrador' ? 'amarelo' : 'azul';
     const situacao = u.ativo ? 'Ativo' : 'Inativo';
-    const podeAlterar = u.id !== sessao.usuario_id;
-    const acao = podeAlterar
-      ? `<form method="post" action="/admin/usuarios/${u.id}/situacao" class="form-inline">
-           <input type="hidden" name="csrf" value="${esc(csrf)}">
-           <button type="submit" class="botao-link" ${u.ativo ? 'data-confirmar="Desativar este usuário?"' : ''}>${u.ativo ? 'Desativar' : 'Ativar'}</button>
-         </form>`
-      : '<span class="ajuda">Sua conta</span>';
+    const acoes = [];
+
+    if (u.id === sessao.usuario_id) {
+      acoes.push('<span class="ajuda">Sua conta</span>');
+    } else if (ehDev) {
+      acoes.push(`<form method="post" action="/admin/usuarios/${u.id}/situacao" class="form-inline">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <button type="submit" class="botao-link" ${u.ativo ? 'data-confirmar="Desativar este usuário?"' : ''}>${u.ativo ? 'Desativar' : 'Ativar'}</button>
+      </form>`);
+      acoes.push(`<form method="post" action="/admin/usuarios/${u.id}/excluir" class="form-inline" data-confirmar="Apagar permanentemente este usuário?">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <button type="submit" class="botao-link">Apagar</button>
+      </form>`);
+    } else {
+      acoes.push('<span class="ajuda">Somente DEV</span>');
+    }
 
     return `<tr>
       <td>${esc(u.nome)}</td>
       <td>${esc(u.login)}</td>
-      <td><span class="selo ${u.perfil === 'administrador' ? 'roxo' : 'azul'}">${perfil}</span></td>
+      <td><span class="selo ${classePerfil}">${perfil}</span></td>
       <td><span class="selo ${u.ativo ? 'verde' : 'neutro'}">${situacao}</span></td>
-      <td>${acao}</td>
+      <td>${acoes.join(' ')}</td>
     </tr>`;
   }).join('');
 
@@ -537,6 +589,7 @@ function usuariosPage(sessao, usuarios, csrf, aviso, erro) {
         <tbody>${linhas || '<tr><td colspan="5">Nenhum usuário cadastrado.</td></tr>'}</tbody>
       </table>
     </section>
+    ${ehDev ? `
     <section class="cartao cartao-roxo">
       <h2>Novo usuário</h2>
       <form method="post" action="/admin/usuarios">
@@ -549,11 +602,12 @@ function usuariosPage(sessao, usuarios, csrf, aviso, erro) {
         <select id="perfil" name="perfil">
           <option value="acertador">Acertador</option>
           <option value="administrador">Administrador</option>
+          <option value="dev">DEV</option>
         </select>
         <p class="ajuda">A senha será gerada automaticamente e mostrada uma única vez.</p>
         <button class="botao primario" type="submit">Criar usuário</button>
       </form>
-    </section>`);
+    </section>` : '<p class="ajuda">Somente o perfil DEV pode criar ou apagar usuários.</p>'}`);
 }
 
 function usuarioCriadoPage(sessao, usuario, senha) {
@@ -599,6 +653,7 @@ function erroPage(sessao, codigo, titulo, texto) {
 module.exports = {
   loginPage,
   adminHome,
+  acertadoresPage,
   acertadorHome,
   novoPacotePage,
   pesquisarPage,

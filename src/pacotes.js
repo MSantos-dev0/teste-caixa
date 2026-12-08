@@ -10,6 +10,7 @@ const FILTROS = {
       SELECT 1 FROM atribuicoes a
        WHERE a.pacote_id = p.id AND a.ativo = 1
     )`,
+  fechados_caixa: "p.estado = 'fechado' AND p.fechado_por IS NULL",
   excluidos: 'p.excluido = 1'
 };
 
@@ -19,7 +20,7 @@ function listarPacotes(filtro = 'todos') {
   if (extra && filtro !== 'excluidos') condicoes.push(extra);
 
   return db.prepare(`
-    SELECT p.id, p.numero, p.cd, p.relacoes, p.estado, p.excluido,
+    SELECT p.id, p.numero, p.cd, p.relacoes, p.valor_cents, p.estado, p.excluido,
            (
              SELECT u.nome
                FROM atribuicoes a
@@ -120,6 +121,20 @@ function enriquecerPacote(pacote) {
           .get(pacote.importacao_id)?.nome_arquivo_original ?? null)
       : null
   };
+}
+
+function contarPorAcertador() {
+  return db.prepare(`
+    SELECT u.id, u.nome, u.login,
+           (SELECT COUNT(*) FROM atribuicoes a
+             WHERE a.usuario_id = u.id AND a.ativo = 1) AS total,
+           (SELECT COUNT(*) FROM atribuicoes a
+             JOIN observacoes o ON o.pacote_id = a.pacote_id
+            WHERE a.usuario_id = u.id AND a.ativo = 1) AS com_observacao
+      FROM usuarios u
+     WHERE u.perfil = 'acertador' AND u.login <> 'sistema@caixalog'
+     ORDER BY u.nome
+  `).all();
 }
 
 function listarAcertadores() {
@@ -224,6 +239,7 @@ module.exports = {
   pesquisarPacotes,
   enriquecerPacote,
   listarAcertadores,
+  contarPorAcertador,
   historicoDoPacote,
   pacotesDoAcertador,
   atribuir,

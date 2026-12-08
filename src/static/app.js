@@ -145,6 +145,33 @@
     });
   }
 
+  function revelarAoRolar() {
+    const elementos = document.querySelectorAll('.cartao, .cartao-contador, .resultado-topo, .info-item, table');
+    if (!('IntersectionObserver' in window)) {
+      elementos.forEach(elemento => elemento.classList.add('visivel'));
+      return;
+    }
+    elementos.forEach(elemento => elemento.classList.add('reveal'));
+    const observador = new IntersectionObserver(entradas => {
+      entradas.forEach(entrada => {
+        if (entrada.isIntersecting) {
+          entrada.target.classList.add('visivel');
+          observador.unobserve(entrada.target);
+        }
+      });
+    }, { threshold: 0.08 });
+    elementos.forEach(elemento => observador.observe(elemento));
+  }
+
+  function botaoVoltarTopo() {
+    const botao = document.getElementById('botao-topo');
+    if (!botao) return;
+    const atualizar = () => botao.classList.toggle('visivel', window.scrollY > 150);
+    window.addEventListener('scroll', atualizar, { passive: true });
+    atualizar();
+    botao.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     mostrarSenha();
     filtrarTabelas();
@@ -153,5 +180,7 @@
     buscaPacote();
     contadorObservacao();
     passarCaixa();
+    revelarAoRolar();
+    botaoVoltarTopo();
   });
 })();
