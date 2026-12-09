@@ -89,7 +89,8 @@ async function renderLogin() {
         csrf: dados.csrf
       });
       if (resultado.trocarSenha) return irPara('/app/pages/trocar-senha.html');
-      return irPara(resultado.perfil === 'administrador'
+      const ehGestor = ['administrador', 'dev'].includes(resultado.perfil);
+      return irPara(ehGestor
         ? '/app/pages/painel.html'
         : '/app/pages/meus-pacotes.html');
     } catch (erro) {
@@ -818,12 +819,13 @@ async function iniciar() {
 
     const paginasAdmin = ['painel', 'pacotes', 'novo-pacote', 'pesquisa', 'acertadores', 'importar', 'usuarios', 'pacote'];
     const paginasAcertador = ['meus-pacotes', 'meu-pacote'];
+    const ehGestor = ['administrador', 'dev'].includes(dados.perfil);
 
-    if (paginasAdmin.includes(pagina) && dados.perfil !== 'administrador') {
+    if (paginasAdmin.includes(pagina) && !ehGestor) {
       return irPara('/app/pages/meus-pacotes.html');
     }
     if (paginasAcertador.includes(pagina) && dados.perfil !== 'acertador') {
-      return irPara('/app/pages/painel.html');
+      return irPara(ehGestor ? '/app/pages/painel.html' : '/app/');
     }
 
     const renderizadores = {

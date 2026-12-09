@@ -68,6 +68,7 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - O acertador não conseguia salvar a **primeira** observação porque o formulário só aparecia quando já existia uma. Corrigido.
 - A exclusão antes era lógica e permitia restauração. Agora é permanente e apaga também os registros ligados ao pacote.
 - O histórico antes aparecia junto com os resultados. Agora aparece somente ao clicar em "Ver histórico completo".
+- Corrigido loop de redirecionamento do perfil DEV entre `painel.html` e `meus-pacotes.html`, que deixava a tela em branco após o login.
 - Textos do painel ajustados para "Abertos do Acerto" e "Aguardando fechamento no caixa".
 - As 174 exclusões lógicas antigas do arquivo de exemplo foram convertidas em exclusões permanentes.
 

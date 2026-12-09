@@ -259,7 +259,7 @@ const servidor = http.createServer(async (req, res) => {
       if (!sess) return redirecionar(res, '/login');
       if (sess.trocar_senha_primeiro_acesso) return redirecionar(res, '/trocar-senha');
 
-      if (sess.perfil === 'administrador') {
+      if (['administrador', 'dev'].includes(sess.perfil)) {
         const contadores = {
           abertos: db.prepare(`
             SELECT COUNT(*) AS n
@@ -405,7 +405,7 @@ const servidor = http.createServer(async (req, res) => {
       const sess = apiSessao();
       if (!sess) return;
 
-      if (sess.perfil === 'administrador') {
+      if (['administrador', 'dev'].includes(sess.perfil)) {
         const contadores = {
           abertos: db.prepare(`
             SELECT COUNT(*) AS n
