@@ -6,7 +6,7 @@ const seguranca = require('./seguranca');
 // Cria os usuarios iniciais. As senhas sao geradas na hora e nunca ficam no codigo.
 const usuariosIniciais = [
   { nome: 'Alessandro', login: 'alessandro', perfil: 'administrador' },
-  { nome: 'Mateus', login: 'mateus.dev@caixalog.com', perfil: 'administrador' }
+  { nome: 'Mateus', login: 'mateus.dev@caixalog.com', perfil: 'dev' }
 ];
 
 const criados = [];

@@ -4,7 +4,27 @@ const { db, pastaStorage } = require('./db');
 const pacotesMod = require('./pacotes');
 
 const MESES_RETENCAO = 5;
-const COLUNAS = { pacote: 'Pac', rota: 'Rota', relacoes: 'NumPedLib' };
+const COLUNAS = {
+  pacote: 'Pac',
+  rota: 'Rota',
+  relacoes: 'NumPed',
+  valor: 'Valor',
+  acertIni: 'Acert Ini',
+  fechamCaixa: 'Fecham caixa'
+};
+
+function temConteudo(texto) {
+  return String(texto ?? '').trim() !== '';
+}
+
+// "556911,98" vira 55691198 centavos.
+function valorParaCentos(texto) {
+  const limpo = String(texto ?? '').trim().replace(/\s/g, '');
+  if (!limpo) return 0;
+  const normalizado = limpo.replace(/\./g, '').replace(',', '.');
+  const numero = Number.parseFloat(normalizado);
+  return Number.isNaN(numero) ? 0 : Math.round(numero * 100);
+}
 
 function registrar(usuarioId, pacoteId, acao, detalhes) {
   db.prepare(
@@ -72,10 +92,9 @@ function indiceColuna(cabecalhos, nome) {
   );
 }
 
-// Só considera CD quando "CD" aparece como palavra: "3 CD BELEM - PA" sim,
-// "PRACA REGIAO CENTRAL", "CONDE" e "FILIAL CEASA" não.
+// Regra centralizada em pacotes.js: "CD" como palavra na Rota.
 function ehRotaCd(rota) {
-  return /(^|[^A-Za-z0-9])CD([^A-Za-z0-9]|$)/i.test(rota.trim());
+  return pacotesMod.ehRotaCd(rota);
 }
 
 function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
@@ -90,9 +109,12 @@ function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
   const iPacote = indiceColuna(cabecalhos, COLUNAS.pacote);
   const iRota = indiceColuna(cabecalhos, COLUNAS.rota);
   const iRelacoes = indiceColuna(cabecalhos, COLUNAS.relacoes);
+  const iValor = indiceColuna(cabecalhos, COLUNAS.valor);
+  const iAcertIni = indiceColuna(cabecalhos, COLUNAS.acertIni);
+  const iFechamCaixa = indiceColuna(cabecalhos, COLUNAS.fechamCaixa);
 
   if (iPacote < 0 || iRota < 0 || iRelacoes < 0) {
-    throw new Error('Não encontrei as colunas Pac, Rota e NumPedLib no arquivo.');
+    throw new Error('Não encontrei as colunas Pac, Rota e NumPed no arquivo.');
   }
 
   const info = db.prepare(`
@@ -119,6 +141,9 @@ function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
       const numero = String(valores[iPacote] ?? '').trim();
       const rota = String(valores[iRota] ?? '').trim();
       const relacoesTexto = String(valores[iRelacoes] ?? '').trim().replace(/\s/g, '');
+      const valorCents = valorParaCentos(iValor >= 0 ? valores[iValor] : '');
+      const acertIni = iAcertIni >= 0 ? String(valores[iAcertIni] ?? '').trim() : '';
+      const fechamCaixa = iFechamCaixa >= 0 ? String(valores[iFechamCaixa] ?? '').trim() : '';
 
       if (!numero) {
         db.prepare(`
@@ -132,32 +157,51 @@ function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
       if (Number.isNaN(relacoes)) {
         db.prepare(`
           INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
-        `).run(importacaoId, numeroLinha, `NumPedLib inválido: ${relacoesTexto}`);
+        `).run(importacaoId, numeroLinha, `NumPed inválido: ${relacoesTexto}`);
         resumo.erros++;
         continue;
       }
+
+      // Somente pacotes de CD entram no Acerto. Os demais são registrados como ignorados.
+      if (!pacotesMod.ehRotaCd(rota)) {
+        db.prepare(`
+          INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
+        `).run(importacaoId, numeroLinha,
+          `Pacote ${numero} ignorado: a Rota "${rota}" não contém CD.`);
+        resumo.ignorados++;
+        continue;
+      }
+
+      const estadoImportado = temConteudo(fechamCaixa)
+        ? 'fechado'
+        : temConteudo(acertIni)
+          ? 'aguardando_fechamento'
+          : 'aberto';
 
       let pacote = db.prepare('SELECT * FROM pacotes WHERE numero = ?').get(numero);
 
       if (!pacote) {
         const inserido = db.prepare(`
-          INSERT INTO pacotes (numero, cd, relacoes, estado, importacao_id)
-          VALUES (?, ?, ?, 'aberto', ?)
-        `).run(numero, rota, relacoes, importacaoId);
+          INSERT INTO pacotes (numero, cd, relacoes, valor_cents, estado, importacao_id, fechado_em)
+          VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN datetime('now', 'localtime') ELSE NULL END)
+        `).run(
+          numero, rota, relacoes, valorCents, estadoImportado, importacaoId,
+          estadoImportado === 'fechado' ? 1 : 0
+        );
         const pacoteId = Number(inserido.lastInsertRowid);
         registrar(usuarioId, pacoteId, 'pacote_criado',
-          `Pacote ${numero} importado com CD ${rota} e ${relacoes} relações.`);
+          `Pacote ${numero} importado com CD ${rota}, ${relacoes} relações e valor ${(valorCents / 100).toFixed(2)}.`);
         resumo.inseridos++;
         pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
-      } else if (pacote.cd !== rota || pacote.relacoes !== relacoes) {
+      } else if (pacote.cd !== rota || pacote.relacoes !== relacoes || pacote.valor_cents !== valorCents) {
         db.prepare(`
           UPDATE pacotes
-             SET cd = ?, relacoes = ?, importacao_id = ?,
+             SET cd = ?, relacoes = ?, valor_cents = ?, importacao_id = ?,
                  atualizado_em = datetime('now', 'localtime')
            WHERE id = ?
-        `).run(rota, relacoes, importacaoId, pacote.id);
+        `).run(rota, relacoes, valorCents, importacaoId, pacote.id);
         registrar(usuarioId, pacote.id, 'pacote_atualizado_importacao',
-          `CD: ${pacote.cd} → ${rota}. Relações: ${pacote.relacoes} → ${relacoes}.`);
+          `CD: ${pacote.cd} → ${rota}. Relações: ${pacote.relacoes} → ${relacoes}. Valor: ${(pacote.valor_cents / 100).toFixed(2)} → ${(valorCents / 100).toFixed(2)}.`);
         resumo.atualizados++;
         pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacote.id);
       } else {
@@ -165,9 +209,9 @@ function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
       }
 
       let motivoAutomatico = null;
-      if (relacoes === 0) motivoAutomatico = 'Automático: NumPedLib = 0';
-      else if (!ehRotaCd(rota)) motivoAutomatico = 'Automático: Rota não é CD';
+      if (relacoes === 0) motivoAutomatico = 'Automático: NumPed = 0';
 
+      let excluidoAgora = false;
       if (motivoAutomatico) {
         const atribuido = db.prepare(
           'SELECT 1 FROM atribuicoes WHERE pacote_id = ? AND ativo = 1'
@@ -186,12 +230,38 @@ function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
           const excluido = pacotesMod.excluirPacotePermanentemente(
             pacote.id, usuarioId, motivoAutomatico, false
           );
-          if (!excluido.ok) {
+          if (excluido.ok) {
+            excluidoAgora = true;
+          } else {
             db.prepare(`
               INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
             `).run(importacaoId, numeroLinha, `Falha ao excluir ${numero}: ${excluido.motivo}`);
             resumo.erros++;
           }
+        }
+      }
+
+      // Transições automáticas vindas da planilha. Um pacote fechado nunca volta.
+      if (!excluidoAgora && pacote.estado !== 'fechado') {
+        if (temConteudo(fechamCaixa)) {
+          db.prepare(`
+            UPDATE pacotes
+               SET estado = 'fechado', fechado_em = datetime('now', 'localtime'),
+                   fechado_por = NULL, atualizado_em = datetime('now', 'localtime')
+             WHERE id = ?
+          `).run(pacote.id);
+          registrar(usuarioId, pacote.id, 'pacote_fechado_importacao',
+            'Pacote fechado automaticamente pela coluna Fecham caixa.');
+          pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacote.id);
+        } else if (temConteudo(acertIni) && pacote.estado === 'aberto') {
+          db.prepare(`
+            UPDATE pacotes
+               SET estado = 'aguardando_fechamento', atualizado_em = datetime('now', 'localtime')
+             WHERE id = ?
+          `).run(pacote.id);
+          registrar(usuarioId, pacote.id, 'passado_caixa_importacao',
+            'Pacote passado para o caixa automaticamente pela coluna Acert Ini.');
+          pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacote.id);
         }
       }
     }

@@ -1,6 +1,10 @@
-# Acerto de CD — primeiro corte
+# Caixa Log — sistema web interno
 
-Este é o primeiro pedacinho do sistema: **login, dois perfis e bloqueio das áreas administrativas no servidor**.
+O site se chama **Caixa Log** e atende o setor de Acerto de CD da Tambasa Atacadista.
+
+**Link único do sistema:** `http://localhost:3000/app/`
+
+A interface é HTML5, CSS3 e JavaScript puro e consome a API em `/api`. A interface antiga em `/` foi descontinuada: `http://localhost:3000/` redireciona para o link único. O backend Node.js continua necessário para login, banco, regras e importação de arquivos.
 
 ## Como rodar
 
@@ -20,7 +24,7 @@ npm start
 4. Abra no navegador:
 
 ```
-http://localhost:3000
+http://localhost:3000/app/
 ```
 
 Não é preciso instalar nada: o projeto usa apenas o que já vem com o Node.js.
@@ -32,7 +36,7 @@ O `seed` cria:
 | Login | Perfil |
 |---|---|
 | `alessandro` | Administrador |
-| `mateus.dev@caixalog.com` | Administrador (conta do dev) |
+| `mateus.dev@caixalog.com` | DEV (cria e apaga usuários) |
 
 As senhas são geradas automaticamente e salvas em:
 
@@ -42,13 +46,43 @@ storage/credenciais-iniciais.txt
 
 Esse arquivo **não é acessível pelo navegador**. Copie as senhas, faça o primeiro login, troque as senhas e **apague o arquivo**.
 
+## Nome e aparência
+
+O nome exibido em telas, títulos, menu e rodapé é **Caixa Log**. O visual usa menu fixo, botão **voltar ao topo**, revelação dos cartões ao rolar a página e realce no hover de cartões, botões, linhas e links.
+
 ## Perfis
 
-Não existe nada de especial no login `alessandro`. O que existe é o **perfil administrador**.
+- **DEV**: acesso total e **é o único perfil que cria/apaga usuários, edita pacotes e designa ou troca responsáveis**.
+- **Administrador**: consulta pacotes, pesquisa, importação, acertadores e o resumo de cada um. Não edita pacotes, não designa responsáveis e não gerencia usuários.
+- **Acertador**: vê somente os pacotes designados a ele.
 
-Todas as contas com perfil **administrador** têm exatamente as mesmas funções: painel, pacotes, cadastro, designação de acertador, importação da planilha, usuários, observações, devolução e fechamento. Isso vale para o Alessandro, para a conta do dev (`mateus.dev@caixalog.com`) e para qualquer outro administrador que você criar pela tela de usuários.
+Ao apagar um usuário, os vínculos dele são transferidos para o usuário técnico interno, para não perder histórico, observações nem atribuições.
 
-A única regra que vale para **todos** os administradores, sem exceção, é não poder desativar a própria conta. O perfil **acertador** continua limitado aos próprios pacotes.
+## Regras da planilha (CSV)
+
+- As relações vêm da coluna **NumPed** (a antiga `NumPedLib` não é mais usada).
+- A coluna **Valor** é salva como valor em reais do pacote.
+- Se **Acert Ini** tiver qualquer conteúdo, o pacote vai automaticamente para **Aguardando fechamento no caixa**.
+- Se **Fecham caixa** tiver qualquer conteúdo, o pacote é fechado e vai para a seção **Fechados no caixa**. Um pacote fechado nunca volta.
+- **NumPed = 0** é apagado automaticamente. Rotas sem "CD" **não são importadas** e os pacotes antigos sem "CD" foram removidos do banco.
+- **Abertos no Acerto** conta somente pacotes que já foram designados a um acertador.
+
+## Interface em HTML/CSS/JavaScript puro
+
+A versão migrada fica em `web/`:
+
+```
+web/index.html            login
+web/pages/*.html          páginas do sistema
+web/assets/css/style.css  tema escuro
+web/assets/js/api.js      comunicação com /api
+web/assets/js/ui.js       layout, mensagens e helpers
+web/assets/js/app.js      lógica de cada página
+```
+
+Acesso: `http://localhost:3000/app/`.
+
+Ela usa `fetch` com credenciais para a API em `/api`. O servidor continua responsável por autenticação, sessão, CSRF, banco de dados, regras de negócio, importação CSV e retenção dos arquivos. As rotas antigas permanecem funcionando.
 
 ## O que já funciona
 
@@ -73,11 +107,15 @@ A única regra que vale para **todos** os administradores, sem exceção, é nã
 - Observação marcada como resolvida, com data e quem confirmou.
 - Devolução para Aberto somente pelo administrador e com motivo; a observação volta a ficar editável.
 - Fechamento manual pelo administrador. Pacote fechado não volta: a trava também existe no banco.
-- Exclusão **permanente** de pacote pelo administrador, sem campo de motivo: aparece apenas uma confirmação perguntando se tem certeza. O pacote, os dados ligados a ele e o histórico daquele pacote são apagados. Não existe restauração; fica apenas um registro global da exclusão para auditoria.
+- Exclusão **permanente** de pacote pelo **DEV**, sem campo de motivo: aparece apenas uma confirmação perguntando se tem certeza. O pacote, os dados ligados a ele e o histórico daquele pacote são apagados. Não existe restauração; fica apenas um registro global da exclusão para auditoria.
 - Importação de arquivos **CSV** exportados pelo sistema. Por enquanto, somente CSV; Excel pode ser acrescentado depois.
-- Da planilha, usamos somente **Pac**, **Rota** (nome do CD) e **NumPedLib** (relações). As 118 colunas completas são salvas em cópia bruta para uso futuro.
+- Da planilha, usamos **Pac**, **Rota** (nome do CD), **NumPed** (relações), **Valor**, **Acert Ini** e **Fecham caixa**. As colunas completas são salvas em cópia bruta para uso futuro.
 - Pacote repetido é **atualizado** (CD e relações), sem mexer em responsável, observação, estado nem histórico.
-- **NumPedLib = 0** e rotas que não contêm "CD" são **apagados permanentemente** na importação. Se o pacote tiver responsável, observação ou não estiver aberto, ele **não** é apagado: o motivo vira aviso na importação.
+- **NumPed = 0** é apagado permanentemente. Rotas sem "CD" **não são importadas**; os pacotes antigos sem "CD" foram removidos do banco.
+- **Acert Ini** preenchido passa o pacote para **Aguardando fechamento no caixa**; **Fecham caixa** preenchido fecha o pacote na seção **Fechados no caixa**.
+- Pacotes **sem responsável ficam fora da listagem normal** e não têm mais aba de filtro, mas continuam na contagem **Sem responsável** do painel e aparecem na **Pesquisa**. Ao receber um acertador, passam a aparecer na listagem.
+- **Abertos no Acerto** só conta pacotes designados a um acertador.
+- Tela de **Acertadores** com nomes clicáveis e resumo de cada um: total de pacotes, total de relações e valor total. Inclui pacotes fechados. Não há símbolo de atenção por observação.
 - Cada arquivo fica salvo em `storage/importacoes/`. Após **5 meses**, o arquivo e a cópia bruta são apagados automaticamente (na inicialização e a cada importação). Os pacotes e o histórico permanecem.
 - Busca instantânea nas listas, consulta do número enquanto digita e mostrar/ocultar senha.
 
@@ -120,6 +158,8 @@ npm start
 
 ## Próximas partes
 
-- importação da planilha com as colunas `pacote` e `CD`;
+- importação de arquivos Excel (`.xlsx`), quando houver exemplo real;
 - ocorrências do Transflow;
+- integração autorizada com NetTerm;
+- hospedagem real e política de backup/backup com a TI;
 - ajustes visuais conforme o retorno do setor.

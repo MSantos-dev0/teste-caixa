@@ -2,7 +2,7 @@
   "name": "acerto-cd",
   "version": "0.1.0",
   "private": true,
-  "description": "Sistema web interno de Acerto de CD - primeiro corte: login, perfis e bloqueio no servidor",
+  "description": "Sistema web interno de Caixa Log - primeiro corte: login, perfis e bloqueio no servidor",
   "scripts": {
     "start": "node server.js",
     "seed": "node src/seed.js"

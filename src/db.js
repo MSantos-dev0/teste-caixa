@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
 const raiz = path.join(__dirname, '..');
@@ -20,7 +21,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   nome TEXT NOT NULL,
   login TEXT NOT NULL COLLATE NOCASE UNIQUE,
   senha_hash TEXT NOT NULL,
-  perfil TEXT NOT NULL CHECK (perfil IN ('administrador', 'acertador')),
+  perfil TEXT NOT NULL CHECK (perfil IN ('administrador', 'acertador', 'dev')),
   ativo INTEGER NOT NULL DEFAULT 1 CHECK (ativo IN (0, 1)),
   trocar_senha_primeiro_acesso INTEGER NOT NULL DEFAULT 1 CHECK (trocar_senha_primeiro_acesso IN (0, 1)),
   criado_por INTEGER REFERENCES usuarios(id),
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS pacotes (
   numero TEXT NOT NULL UNIQUE,
   cd TEXT NOT NULL,
   relacoes INTEGER NOT NULL DEFAULT 0,
+  valor_cents INTEGER NOT NULL DEFAULT 0,
   estado TEXT NOT NULL DEFAULT 'aberto' CHECK (estado IN ('aberto', 'aguardando_fechamento', 'fechado')),
   importacao_id INTEGER,
   criado_por INTEGER REFERENCES usuarios(id),
@@ -159,6 +161,50 @@ if (!colunasPacotes.includes('excluido')) {
 if (!colunasPacotes.includes('relacoes')) {
   db.exec('ALTER TABLE pacotes ADD COLUMN relacoes INTEGER NOT NULL DEFAULT 0');
 }
+if (!colunasPacotes.includes('valor_cents')) {
+  db.exec('ALTER TABLE pacotes ADD COLUMN valor_cents INTEGER NOT NULL DEFAULT 0');
+}
+
+// Bancos antigos ainda nao aceitam o perfil DEV. Recria a tabela preservando os registros.
+const tabelaUsuarios = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'usuarios'").get();
+if (tabelaUsuarios && !tabelaUsuarios.sql.includes("'dev'")) {
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN');
+  try {
+    db.exec(`
+      CREATE TABLE usuarios_novo (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT NOT NULL,
+        login TEXT NOT NULL COLLATE NOCASE UNIQUE,
+        senha_hash TEXT NOT NULL,
+        perfil TEXT NOT NULL CHECK (perfil IN ('administrador', 'acertador', 'dev')),
+        ativo INTEGER NOT NULL DEFAULT 1 CHECK (ativo IN (0, 1)),
+        trocar_senha_primeiro_acesso INTEGER NOT NULL DEFAULT 1 CHECK (trocar_senha_primeiro_acesso IN (0, 1)),
+        criado_por INTEGER REFERENCES usuarios_novo(id),
+        criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        atualizado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+      );
+      INSERT INTO usuarios_novo SELECT * FROM usuarios;
+      DROP TABLE usuarios;
+      ALTER TABLE usuarios_novo RENAME TO usuarios;
+      UPDATE usuarios
+         SET perfil = 'dev'
+       WHERE login = 'mateus.dev@caixalog.com' AND perfil = 'administrador';
+    `);
+    db.exec('COMMIT');
+  } catch (erro) {
+    db.exec('ROLLBACK');
+    throw erro;
+  }
+  db.exec('PRAGMA foreign_keys = ON');
+}
+
+// Usuário técnico usado para preservar vínculos quando um usuário é apagado.
+db.prepare(`
+  INSERT OR IGNORE INTO usuarios
+    (nome, login, senha_hash, perfil, ativo, trocar_senha_primeiro_acesso)
+  VALUES ('Sistema', 'sistema@caixalog', ?, 'dev', 0, 0)
+`).run(crypto.randomBytes(32).toString('hex'));
 
 const colunasImportacoes = db.prepare('PRAGMA table_info(importacoes)').all().map(coluna => coluna.name);
 if (!colunasImportacoes.includes('cabecalhos_json')) {
