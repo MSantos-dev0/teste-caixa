@@ -92,10 +92,9 @@ function indiceColuna(cabecalhos, nome) {
   );
 }
 
-// Só considera CD quando "CD" aparece como palavra: "3 CD BELEM - PA" sim,
-// "PRACA REGIAO CENTRAL", "CONDE" e "FILIAL CEASA" não.
+// Regra centralizada em pacotes.js: "CD" como palavra na Rota.
 function ehRotaCd(rota) {
-  return /(^|[^A-Za-z0-9])CD([^A-Za-z0-9]|$)/i.test(rota.trim());
+  return pacotesMod.ehRotaCd(rota);
 }
 
 function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
@@ -163,6 +162,16 @@ function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
         continue;
       }
 
+      // Somente pacotes de CD entram no Acerto. Os demais são registrados como ignorados.
+      if (!pacotesMod.ehRotaCd(rota)) {
+        db.prepare(`
+          INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
+        `).run(importacaoId, numeroLinha,
+          `Pacote ${numero} ignorado: a Rota "${rota}" não contém CD.`);
+        resumo.ignorados++;
+        continue;
+      }
+
       const estadoImportado = temConteudo(fechamCaixa)
         ? 'fechado'
         : temConteudo(acertIni)
@@ -201,7 +210,6 @@ function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
 
       let motivoAutomatico = null;
       if (relacoes === 0) motivoAutomatico = 'Automático: NumPed = 0';
-      else if (!ehRotaCd(rota)) motivoAutomatico = 'Automático: Rota não é CD';
 
       let excluidoAgora = false;
       if (motivoAutomatico) {

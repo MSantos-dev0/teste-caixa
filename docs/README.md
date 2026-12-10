@@ -53,8 +53,8 @@ O nome exibido em telas, títulos, menu e rodapé é **Caixa Log**. O visual usa
 
 ## Perfis
 
-- **DEV**: acesso total e **é o único perfil que cria e apaga usuários**.
-- **Administrador**: acesso a pacotes, pesquisa, importação e acertadores. Não cria nem apaga usuários.
+- **DEV**: acesso total e **é o único perfil que cria/apaga usuários, edita pacotes e designa ou troca responsáveis**.
+- **Administrador**: consulta pacotes, pesquisa, importação, acertadores e o resumo de cada um. Não edita pacotes, não designa responsáveis e não gerencia usuários.
 - **Acertador**: vê somente os pacotes designados a ele.
 
 Ao apagar um usuário, os vínculos dele são transferidos para o usuário técnico interno, para não perder histórico, observações nem atribuições.
@@ -65,7 +65,7 @@ Ao apagar um usuário, os vínculos dele são transferidos para o usuário técn
 - A coluna **Valor** é salva como valor em reais do pacote.
 - Se **Acert Ini** tiver qualquer conteúdo, o pacote vai automaticamente para **Aguardando fechamento no caixa**.
 - Se **Fecham caixa** tiver qualquer conteúdo, o pacote é fechado e vai para a seção **Fechados no caixa**. Um pacote fechado nunca volta.
-- **NumPed = 0** e rotas sem "CD" são apagados automaticamente, exceto quando há dado manual.
+- **NumPed = 0** é apagado automaticamente. Rotas sem "CD" **não são importadas** e os pacotes antigos sem "CD" foram removidos do banco.
 - **Abertos no Acerto** conta somente pacotes que já foram designados a um acertador.
 
 ## Interface em HTML/CSS/JavaScript puro
@@ -108,14 +108,15 @@ Ela usa `fetch` com credenciais para a API em `/api`. O servidor continua respon
 - Observação marcada como resolvida, com data e quem confirmou.
 - Devolução para Aberto somente pelo administrador e com motivo; a observação volta a ficar editável.
 - Fechamento manual pelo administrador. Pacote fechado não volta: a trava também existe no banco.
-- Exclusão **permanente** de pacote pelo administrador, sem campo de motivo: aparece apenas uma confirmação perguntando se tem certeza. O pacote, os dados ligados a ele e o histórico daquele pacote são apagados. Não existe restauração; fica apenas um registro global da exclusão para auditoria.
+- Exclusão **permanente** de pacote pelo **DEV**, sem campo de motivo: aparece apenas uma confirmação perguntando se tem certeza. O pacote, os dados ligados a ele e o histórico daquele pacote são apagados. Não existe restauração; fica apenas um registro global da exclusão para auditoria.
 - Importação de arquivos **CSV** exportados pelo sistema. Por enquanto, somente CSV; Excel pode ser acrescentado depois.
 - Da planilha, usamos **Pac**, **Rota** (nome do CD), **NumPed** (relações), **Valor**, **Acert Ini** e **Fecham caixa**. As colunas completas são salvas em cópia bruta para uso futuro.
 - Pacote repetido é **atualizado** (CD e relações), sem mexer em responsável, observação, estado nem histórico.
-- **NumPed = 0** e rotas que não contêm "CD" são **apagados permanentemente** na importação. Se o pacote tiver responsável, observação ou não estiver aberto, ele **não** é apagado: o motivo vira aviso na importação.
+- **NumPed = 0** é apagado permanentemente. Rotas sem "CD" **não são importadas**; os pacotes antigos sem "CD" foram removidos do banco.
 - **Acert Ini** preenchido passa o pacote para **Aguardando fechamento no caixa**; **Fecham caixa** preenchido fecha o pacote na seção **Fechados no caixa**.
+- Pacotes **sem responsável ficam fora da listagem normal**, mas continuam na contagem **Sem responsável** e aparecem na **Pesquisa**. Ao receber um acertador, passam a aparecer na listagem.
 - **Abertos no Acerto** só conta pacotes designados a um acertador.
-- Tela de **Acertadores** com a quantidade de pacotes por pessoa e símbolo **⚠** quando há observação para verificar.
+- Tela de **Acertadores** com nomes clicáveis e resumo de cada um: total de pacotes, total de relações e valor total. Inclui pacotes fechados. Não há símbolo de atenção por observação.
 - Cada arquivo fica salvo em `storage/importacoes/`. Após **5 meses**, o arquivo e a cópia bruta são apagados automaticamente (na inicialização e a cada importação). Os pacotes e o histórico permanecem.
 - Busca instantânea nas listas, consulta do número enquanto digita e mostrar/ocultar senha.
 

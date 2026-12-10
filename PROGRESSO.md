@@ -30,7 +30,11 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - Planilha usa **NumPed** para relações, **Valor** para valor do pacote, **Acert Ini** para passar ao caixa e **Fecham caixa** para fechar.
 - Seção **Fechados no caixa** e contagem de **Abertos no Acerto** apenas com responsável designado.
 - Tela de **Acertadores** com contagem por pessoa e símbolo ⚠ quando há observação.
-- Perfil **DEV**: acesso total e exclusividade para criar e apagar usuários; ao apagar, os vínculos são preservados com usuário técnico interno.
+- Perfil **DEV**: acesso total e exclusividade para criar/editar pacotes, designar responsáveis e gerenciar usuários; administrador apenas consulta e importa.
+- Importação traz somente pacotes com "CD" na Rota; 10.027 pacotes antigos sem CD foram removidos do banco após backup.
+- Pacotes sem responsável fora da listagem normal, mas presentes na contagem e na pesquisa.
+- Tela por acertador com todos os pacotes (inclusive fechados) e totais de pacotes, relações e valor.
+- Símbolo de atenção por observação removido; observações e histórico intactos.
 
 ### Parcialmente implementado
 
@@ -54,6 +58,7 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 | Commit | Alteração |
 |---|---|
 | ver `git log` | Migração para HTML/CSS/JS puro, nome Caixa Log, novas colunas da planilha, perfil DEV, apagamento de usuários, tela de Acertadores e efeitos visuais. |
+| ver `git log` | Limpeza dos pacotes sem CD, ocultação dos sem responsável na listagem, tela por acertador com totais, remoção do ⚠ e permissões de edição/designação exclusivas do DEV. |
 | `fd91147` | Corrigiu a primeira observação do acertador, removeu o campo de motivo da exclusão e escondeu o histórico até o clique. |
 | `de9bca3` | Tornou a exclusão permanente, inclusive para exclusões automáticas da importação. |
 | `0c80744` | Moveu observação e histórico para a tela de Pesquisa e ampliou os dados na tela de designação. |

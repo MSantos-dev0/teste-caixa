@@ -467,7 +467,7 @@ const servidor = http.createServer(async (req, res) => {
     }
 
     if (caminho === '/api/pacotes' && req.method === 'POST') {
-      const sess = apiExigirAdmin();
+      const sess = apiExigirDev();
       if (!sess) return;
       const dados = await formulario(req);
       const numero = String(dados.numero || '').trim();
@@ -483,6 +483,41 @@ const servidor = http.createServer(async (req, res) => {
       const pacote = pacotesMod.criarPacote(numero, cd, sess.usuario_id);
       registrar(sess.usuario_id, pacote.id, 'pacote_criado', `Pacote ${numero} cadastrado com CD ${cd}.`);
       return json(res, 201, { pacote });
+    }
+
+    const apiEditar = caminho.match(/^\/api\/pacotes\/(\d+)\/editar$/);
+    if (apiEditar && req.method === 'POST') {
+      const sess = apiExigirDev();
+      if (!sess) return;
+      const pacoteId = Number(apiEditar[1]);
+      const pacote = pacotesMod.buscarPorId(pacoteId);
+      if (!pacote) return json(res, 404, { erro: 'Pacote não encontrado.' });
+
+      const dados = await formulario(req);
+      if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
+
+      const cd = String(dados.cd || '').trim();
+      const relacoes = Number.parseInt(String(dados.relacoes || '').trim(), 10);
+      const valorTexto = String(dados.valor || '').trim().replace(/\./g, '').replace(',', '.');
+      const valorNumero = Number.parseFloat(valorTexto);
+      const valorCents = Number.isNaN(valorNumero) ? 0 : Math.round(valorNumero * 100);
+
+      let erro = null;
+      if (!cd) erro = 'Informe o CD.';
+      else if (!pacotesMod.ehRotaCd(cd)) erro = 'O CD deve conter a palavra "CD".';
+      else if (Number.isNaN(relacoes) || relacoes < 0) erro = 'Informe uma quantidade válida de relações.';
+      if (erro) return json(res, 400, { erro });
+
+      db.prepare(`
+        UPDATE pacotes
+           SET cd = ?, relacoes = ?, valor_cents = ?,
+               atualizado_em = datetime('now', 'localtime')
+         WHERE id = ?
+      `).run(cd, relacoes, valorCents, pacoteId);
+
+      registrar(sess.usuario_id, pacoteId, 'pacote_editado',
+        `CD: ${pacote.cd} → ${cd}. Relações: ${pacote.relacoes} → ${relacoes}. Valor: ${(pacote.valor_cents / 100).toFixed(2)} → ${(valorCents / 100).toFixed(2)}.`);
+      return json(res, 200, { ok: true });
     }
 
     const apiDetalhe = caminho.match(/^\/api\/pacotes\/(\d+)$/);
@@ -502,7 +537,7 @@ const servidor = http.createServer(async (req, res) => {
 
     const apiAtribuir = caminho.match(/^\/api\/pacotes\/(\d+)\/atribuir$/);
     if (apiAtribuir && req.method === 'POST') {
-      const sess = apiExigirAdmin();
+      const sess = apiExigirDev();
       if (!sess) return;
       const pacoteId = Number(apiAtribuir[1]);
       const dados = await formulario(req);
@@ -526,7 +561,7 @@ const servidor = http.createServer(async (req, res) => {
 
     const apiDevolver = caminho.match(/^\/api\/pacotes\/(\d+)\/devolver$/);
     if (apiDevolver && req.method === 'POST') {
-      const sess = apiExigirAdmin();
+      const sess = apiExigirDev();
       if (!sess) return;
       const pacoteId = Number(apiDevolver[1]);
       const dados = await formulario(req);
@@ -548,7 +583,7 @@ const servidor = http.createServer(async (req, res) => {
 
     const apiFechar = caminho.match(/^\/api\/pacotes\/(\d+)\/fechar$/);
     if (apiFechar && req.method === 'POST') {
-      const sess = apiExigirAdmin();
+      const sess = apiExigirDev();
       if (!sess) return;
       const pacoteId = Number(apiFechar[1]);
       const dados = await formulario(req);
@@ -565,7 +600,7 @@ const servidor = http.createServer(async (req, res) => {
 
     const apiExcluir = caminho.match(/^\/api\/pacotes\/(\d+)\/excluir$/);
     if (apiExcluir && req.method === 'POST') {
-      const sess = apiExigirAdmin();
+      const sess = apiExigirDev();
       if (!sess) return;
       const pacoteId = Number(apiExcluir[1]);
       const dados = await formulario(req);
@@ -715,6 +750,23 @@ const servidor = http.createServer(async (req, res) => {
       const sess = apiExigirAdmin();
       if (!sess) return;
       return json(res, 200, { acertadores: pacotesMod.contarPorAcertador() });
+    }
+
+    const apiPacotesAcertador = caminho.match(/^\/api\/acertadores\/(\d+)\/pacotes$/);
+    if (apiPacotesAcertador && req.method === 'GET') {
+      const sess = apiExigirAdmin();
+      if (!sess) return;
+      const acertador = db.prepare(`
+        SELECT id, nome, login FROM usuarios
+         WHERE id = ? AND perfil = 'acertador'
+      `).get(Number(apiPacotesAcertador[1]));
+      if (!acertador) return json(res, 404, { erro: 'Acertador não encontrado.' });
+
+      return json(res, 200, {
+        acertador,
+        pacotes: pacotesMod.pacotesDoAcertadorTodos(acertador.id),
+        resumo: pacotesMod.resumoDoAcertador(acertador.id)
+      });
     }
 
     if (caminho === '/api/meus-pacotes' && req.method === 'GET') {
@@ -997,6 +1049,23 @@ const servidor = http.createServer(async (req, res) => {
       ));
     }
 
+    const detalheAcertadorLista = caminho.match(/^\/admin\/acertadores\/(\d+)$/);
+    if (detalheAcertadorLista && req.method === 'GET') {
+      const acertador = db.prepare(`
+        SELECT id, nome, login FROM usuarios
+         WHERE id = ? AND perfil = 'acertador'
+      `).get(Number(detalheAcertadorLista[1]));
+      if (!acertador) {
+        return enviar(res, 404, views.erroPage(sess, 404, 'Não encontrado', 'Acertador não encontrado.'));
+      }
+      return enviar(res, 200, views.acertadorPacotesPage(
+        sess,
+        acertador,
+        pacotesMod.pacotesDoAcertadorTodos(acertador.id),
+        pacotesMod.resumoDoAcertador(acertador.id)
+      ));
+    }
+
     // ---------- Pacotes ----------
     function renderPacote(pacoteId, aviso, erro, status = 200) {
       const pacote = pacotesMod.buscarPorId(pacoteId);
@@ -1056,6 +1125,11 @@ const servidor = http.createServer(async (req, res) => {
     }
 
     if (caminho === '/admin/pacotes' && req.method === 'POST') {
+      if (sess.perfil !== 'dev') {
+        return enviar(res, 403, views.erroPage(
+          sess, 403, 'Acesso negado', 'Somente o perfil DEV pode cadastrar pacotes.'
+        ));
+      }
       const dados = await formulario(req);
       const numero = String(dados.numero || '').trim();
       const cd = String(dados.cd || '').trim();
@@ -1078,6 +1152,50 @@ const servidor = http.createServer(async (req, res) => {
         `/admin/pacotes/${pacote.id}?aviso=${encodeURIComponent('Pacote cadastrado.')}`);
     }
 
+    const editarPacote = caminho.match(/^\/admin\/pacotes\/(\d+)\/editar$/);
+    if (editarPacote && req.method === 'POST') {
+      if (sess.perfil !== 'dev') {
+        return enviar(res, 403, views.erroPage(
+          sess, 403, 'Acesso negado', 'Somente o perfil DEV pode editar pacotes.'
+        ));
+      }
+      const pacoteId = Number(editarPacote[1]);
+      const pacote = pacotesMod.buscarPorId(pacoteId);
+      if (!pacote) {
+        return enviar(res, 404, views.erroPage(sess, 404, 'Não encontrado', 'Pacote não encontrado.'));
+      }
+
+      const dados = await formulario(req);
+      if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
+        return renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
+      }
+
+      const cd = String(dados.cd || '').trim();
+      const relacoes = Number.parseInt(String(dados.relacoes || '').trim(), 10);
+      const valorTexto = String(dados.valor || '').trim().replace(/\./g, '').replace(',', '.');
+      const valorNumero = Number.parseFloat(valorTexto);
+      const valorCents = Number.isNaN(valorNumero) ? 0 : Math.round(valorNumero * 100);
+
+      let erro = null;
+      if (!cd) erro = 'Informe o CD.';
+      else if (!pacotesMod.ehRotaCd(cd)) erro = 'O CD deve conter a palavra "CD".';
+      else if (Number.isNaN(relacoes) || relacoes < 0) erro = 'Informe uma quantidade válida de relações.';
+      if (erro) return renderPacote(pacoteId, null, erro, 400);
+
+      db.prepare(`
+        UPDATE pacotes
+           SET cd = ?, relacoes = ?, valor_cents = ?,
+               atualizado_em = datetime('now', 'localtime')
+         WHERE id = ?
+      `).run(cd, relacoes, valorCents, pacoteId);
+
+      registrar(sess.usuario_id, pacoteId, 'pacote_editado',
+        `CD: ${pacote.cd} → ${cd}. Relações: ${pacote.relacoes} → ${relacoes}. Valor: ${(pacote.valor_cents / 100).toFixed(2)} → ${(valorCents / 100).toFixed(2)}.`);
+
+      return redirecionar(res,
+        `/admin/pacotes/${pacoteId}?aviso=${encodeURIComponent('Pacote atualizado.')}`);
+    }
+
     const detalhePacote = caminho.match(/^\/admin\/pacotes\/(\d+)$/);
     if (detalhePacote && req.method === 'GET') {
       return renderPacote(Number(detalhePacote[1]), url.searchParams.get('aviso'), null);
@@ -1085,6 +1203,11 @@ const servidor = http.createServer(async (req, res) => {
 
     const atribuirPacote = caminho.match(/^\/admin\/pacotes\/(\d+)\/atribuir$/);
     if (atribuirPacote && req.method === 'POST') {
+      if (sess.perfil !== 'dev') {
+        return enviar(res, 403, views.erroPage(
+          sess, 403, 'Acesso negado', 'Somente o perfil DEV pode designar responsáveis.'
+        ));
+      }
       const dados = await formulario(req);
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
         return enviar(res, 403, views.erroPage(
@@ -1118,6 +1241,11 @@ const servidor = http.createServer(async (req, res) => {
 
     const devolver = caminho.match(/^\/admin\/pacotes\/(\d+)\/devolver$/);
     if (devolver && req.method === 'POST') {
+      if (sess.perfil !== 'dev') {
+        return enviar(res, 403, views.erroPage(
+          sess, 403, 'Acesso negado', 'Somente o perfil DEV pode devolver pacotes.'
+        ));
+      }
       const pacoteId = Number(devolver[1]);
       const dados = await formulario(req);
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
@@ -1145,6 +1273,11 @@ const servidor = http.createServer(async (req, res) => {
 
     const fechar = caminho.match(/^\/admin\/pacotes\/(\d+)\/fechar$/);
     if (fechar && req.method === 'POST') {
+      if (sess.perfil !== 'dev') {
+        return enviar(res, 403, views.erroPage(
+          sess, 403, 'Acesso negado', 'Somente o perfil DEV pode fechar pacotes.'
+        ));
+      }
       const pacoteId = Number(fechar[1]);
       const dados = await formulario(req);
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
@@ -1167,6 +1300,11 @@ const servidor = http.createServer(async (req, res) => {
 
     const excluir = caminho.match(/^\/admin\/pacotes\/(\d+)\/excluir$/);
     if (excluir && req.method === 'POST') {
+      if (sess.perfil !== 'dev') {
+        return enviar(res, 403, views.erroPage(
+          sess, 403, 'Acesso negado', 'Somente o perfil DEV pode excluir pacotes.'
+        ));
+      }
       const pacoteId = Number(excluir[1]);
       const dados = await formulario(req);
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
@@ -1301,6 +1439,13 @@ try {
   if (removidos > 0) console.log(`${removidos} importação(ões) antiga(s) removida(s).`);
 } catch (erro) {
   console.error('[ERRO] Limpeza de importações:', erro.message);
+}
+
+try {
+  const naoCd = pacotesMod.limparPacotesNaoCd();
+  if (naoCd > 0) console.log(`${naoCd} pacote(s) sem "CD" na Rota removido(s).`);
+} catch (erro) {
+  console.error('[ERRO] Limpeza de pacotes não-CD:', erro.message);
 }
 
 servidor.listen(PORTA, () => {

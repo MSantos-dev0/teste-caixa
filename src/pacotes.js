@@ -1,5 +1,10 @@
 const { db } = require('./db');
 
+// Um pacote pertence ao Acerto apenas quando a Rota contém "CD" como palavra.
+function ehRotaCd(rota) {
+  return /(^|[^A-Za-z0-9])CD([^A-Za-z0-9]|$)/i.test(String(rota ?? '').trim());
+}
+
 const FILTROS = {
   todos: null,
   abertos: "p.estado = 'aberto'",
@@ -18,6 +23,12 @@ function listarPacotes(filtro = 'todos') {
   const condicoes = [filtro === 'excluidos' ? 'p.excluido = 1' : 'p.excluido = 0'];
   const extra = FILTROS[filtro];
   if (extra && filtro !== 'excluidos') condicoes.push(extra);
+
+  // Pacotes ainda sem acertador ficam fora da listagem normal, mas continuam
+  // disponíveis na contagem "Sem responsável" e na Pesquisa.
+  if (filtro !== 'sem_responsavel' && filtro !== 'excluidos') {
+    condicoes.push(`EXISTS (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)`);
+  }
 
   return db.prepare(`
     SELECT p.id, p.numero, p.cd, p.relacoes, p.valor_cents, p.estado, p.excluido,
@@ -137,6 +148,62 @@ function contarPorAcertador() {
   `).all();
 }
 
+// Todos os pacotes atualmente vinculados ao acertador, inclusive fechados.
+function pacotesDoAcertadorTodos(usuarioId) {
+  return db.prepare(`
+    SELECT p.id, p.numero, p.cd, p.relacoes, p.valor_cents, p.estado,
+           p.criado_em, a.criado_em AS designado_em
+      FROM pacotes p
+      JOIN atribuicoes a ON a.pacote_id = p.id AND a.ativo = 1
+     WHERE a.usuario_id = ? AND p.excluido = 0
+     ORDER BY p.id DESC
+  `).all(usuarioId);
+}
+
+function resumoDoAcertador(usuarioId) {
+  const pacotes = pacotesDoAcertadorTodos(usuarioId);
+  return {
+    totalPacotes: pacotes.length,
+    totalRelacoes: pacotes.reduce((soma, p) => soma + (Number(p.relacoes) || 0), 0),
+    valorTotalCents: pacotes.reduce((soma, p) => soma + (Number(p.valor_cents) || 0), 0)
+  };
+}
+
+function registrar(usuarioId, acao, detalhes) {
+  db.prepare(`
+    INSERT INTO historico (pacote_id, usuario_id, acao, detalhes)
+    VALUES (NULL, ?, ?, ?)
+  `).run(usuarioId ?? null, acao, detalhes ?? null);
+}
+
+// Remove pacotes cuja Rota não contém "CD". Chamado na inicialização.
+function limparPacotesNaoCd() {
+  const linhas = db.prepare('SELECT id, cd FROM pacotes WHERE excluido = 0').all();
+  const ids = linhas.filter(linha => !ehRotaCd(linha.cd)).map(linha => linha.id);
+  if (ids.length === 0) return 0;
+
+  db.exec('BEGIN');
+  try {
+    for (let inicio = 0; inicio < ids.length; inicio += 400) {
+      const lote = ids.slice(inicio, inicio + 400);
+      const marcas = lote.map(() => '?').join(',');
+      db.prepare(`DELETE FROM historico WHERE pacote_id IN (${marcas})`).run(...lote);
+      db.prepare(`DELETE FROM observacoes WHERE pacote_id IN (${marcas})`).run(...lote);
+      db.prepare(`DELETE FROM atribuicoes WHERE pacote_id IN (${marcas})`).run(...lote);
+      db.prepare(`DELETE FROM ocorrencias WHERE pacote_id IN (${marcas})`).run(...lote);
+      db.prepare(`DELETE FROM pacotes WHERE id IN (${marcas})`).run(...lote);
+    }
+    registrar(null, 'pacotes_nao_cd_removidos',
+      `${ids.length} pacote(s) sem "CD" na Rota removidos do banco.`);
+    db.exec('COMMIT');
+  } catch (erro) {
+    db.exec('ROLLBACK');
+    throw erro;
+  }
+
+  return ids.length;
+}
+
 function listarAcertadores() {
   return db.prepare(`
     SELECT id, nome, login
@@ -238,8 +305,12 @@ module.exports = {
   pacoteDoAcertador,
   pesquisarPacotes,
   enriquecerPacote,
+  ehRotaCd,
   listarAcertadores,
   contarPorAcertador,
+  pacotesDoAcertadorTodos,
+  resumoDoAcertador,
+  limparPacotesNaoCd,
   historicoDoPacote,
   pacotesDoAcertador,
   atribuir,

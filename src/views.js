@@ -22,6 +22,8 @@ const ACOES = {
   pacote_excluido: 'Pacote excluído',
   pacote_restaurado: 'Pacote restaurado',
   pacote_atualizado_importacao: 'Pacote atualizado por importação',
+  pacote_editado: 'Pacote editado pelo DEV',
+  pacotes_nao_cd_removidos: 'Pacotes sem CD removidos',
   importacao_realizada: 'Importação realizada',
   importacao_excluida: 'Importação antiga removida',
   senha_alterada: 'Senha alterada',
@@ -184,7 +186,7 @@ function adminHome(sessao, contadores) {
       <h2>Pacotes</h2>
       <p>Abra um pacote pelo número ou consulte a lista completa.</p>
       <div class="acoes">
-        <a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>
+        ${sessao.perfil === 'dev' ? '<a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>' : ''}
         <a class="botao secundario" href="/admin/pacotes">Ver todos os pacotes</a>
         <a class="botao secundario" href="/admin/acertadores">Acertadores</a>
         <a class="botao aviso-botao" href="/admin/importar">Importar planilha</a>
@@ -195,23 +197,54 @@ function adminHome(sessao, contadores) {
 
 function acertadoresPage(sessao, acertadores) {
   const linhas = acertadores.map(acertador => `<tr>
-    <td><strong>${esc(acertador.nome)}</strong></td>
+    <td><a class="botao-link" href="/admin/acertadores/${acertador.id}">${esc(acertador.nome)}</a></td>
     <td>${esc(acertador.login)}</td>
     <td>${acertador.total}</td>
-    <td>${acertador.com_observacao > 0
-      ? '<span class="selo amarelo">⚠ Atenção</span>'
-      : '<span class="ajuda">—</span>'}</td>
   </tr>`).join('');
 
   return layout('Acertadores', sessao, `
     <h1>Acertadores</h1>
-    <p class="subtitulo">Quantidade de pacotes por acertador. O símbolo ⚠ indica que existe observação para verificar.</p>
+    <p class="subtitulo">Clique no nome do acertador para ver todos os pacotes vinculados a ele.</p>
     <section class="cartao cartao-azul">
       <table>
-        <thead><tr><th>Acertador</th><th>Usuário</th><th>Pacotes</th><th>Observação</th></tr></thead>
-        <tbody>${linhas || '<tr><td colspan="4">Nenhum acertador cadastrado.</td></tr>'}</tbody>
+        <thead><tr><th>Acertador</th><th>Usuário</th><th>Pacotes</th></tr></thead>
+        <tbody>${linhas || '<tr><td colspan="3">Nenhum acertador cadastrado.</td></tr>'}</tbody>
       </table>
     </section>`);
+}
+
+function acertadorPacotesPage(sessao, acertador, pacotes, resumo) {
+  const cartoes = [
+    ['Total de pacotes', resumo.totalPacotes, 'azul'],
+    ['Total de relações', resumo.totalRelacoes, 'amarelo'],
+    ['Valor total', formatarValor(resumo.valorTotalCents), 'verde']
+  ].map(([titulo, valor, cor]) => `
+    <div class="cartao-contador ${cor}">
+      <span class="rotulo">${esc(titulo)}</span><strong>${valor}</strong>
+    </div>`).join('');
+
+  const linhas = pacotes.map(pacote => `<tr>
+    <td><strong>${esc(pacote.numero)}</strong></td>
+    <td>${esc(pacote.cd)}</td>
+    <td>${pacote.relacoes ?? 0}</td>
+    <td>${formatarValor(pacote.valor_cents)}</td>
+    <td>${seloEstado(pacote.estado)}</td>
+    <td>${esc(pacote.designado_em || pacote.criado_em || '')}</td>
+  </tr>`).join('');
+
+  return layout('Pacotes de ' + acertador.nome, sessao, `
+    <h1>${esc(acertador.nome)}</h1>
+    <p class="subtitulo">Pacotes atualmente designados a este acertador, inclusive fechados.</p>
+    <div class="grade-contadores">${cartoes}</div>
+    <section class="cartao cartao-azul">
+      <table>
+        <thead><tr>
+          <th>Pacote</th><th>CD</th><th>Relações</th><th>Valor</th><th>Situação</th><th>Designado em</th>
+        </tr></thead>
+        <tbody>${linhas || '<tr><td colspan="6">Nenhum pacote vinculado.</td></tr>'}</tbody>
+      </table>
+    </section>
+    <a class="botao secundario" href="/admin/acertadores">Voltar para acertadores</a>`);
 }
 
 function acertadorHome(sessao, pacotes) {
@@ -342,10 +375,10 @@ function importarPage(sessao, csrf, aviso, erro) {
     <section class="cartao cartao-azul">
       <h2>Como o arquivo é tratado</h2>
       <ul>
-        <li>Usamos somente as colunas <strong>Pac</strong>, <strong>Rota</strong> (nome do CD) e <strong>NumPedLib</strong> (relações).</li>
+        <li>Usamos as colunas <strong>Pac</strong>, <strong>Rota</strong> (CD), <strong>NumPed</strong> (relações), <strong>Valor</strong>, <strong>Acert Ini</strong> e <strong>Fecham caixa</strong>.</li>
         <li>Pacotes repetidos são <strong>atualizados</strong>, sem apagar responsável, observação nem histórico.</li>
-        <li><strong>NumPedLib = 0</strong> entra como excluído automaticamente.</li>
-        <li>Rotas que não contêm "CD" também entram como excluídas.</li>
+        <li><strong>NumPed = 0</strong> entra como excluído automaticamente.</li>
+        <li>Rotas que não contêm "CD" <strong>não são importadas</strong>.</li>
         <li>Depois de <strong>5 meses</strong>, o arquivo e a cópia bruta são apagados. Os pacotes e o histórico permanecem.</li>
       </ul>
     </section>
@@ -397,10 +430,11 @@ function pacotesPage(sessao, pacotes, filtro) {
         <tbody>${linhas || '<tr><td colspan="7">Nenhum pacote nesta lista.</td></tr>'}</tbody>
       </table>
     </section>
-    <a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>`);
+    ${sessao.perfil === 'dev' ? '<a class="botao primario" href="/admin/pacotes/novo">Novo pacote</a>' : '<p class="ajuda">Cadastro de pacotes somente pelo perfil DEV.</p>'}`);
 }
 
 function pacotePage(sessao, pacote, atribuicao, acertadores, csrf, aviso, erro) {
+  const ehDev = sessao.perfil === 'dev';
   const opcoes = acertadores.map(a =>
     `<option value="${a.id}" ${atribuicao && atribuicao.usuario_id === a.id ? 'selected' : ''}>${esc(a.nome)}</option>`
   ).join('');
@@ -428,11 +462,28 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, csrf, aviso, erro) 
       </div>
     </section>
 
+    ${ehDev ? `
+    <section class="cartao cartao-azul">
+      <h2>Editar dados do pacote</h2>
+      <form method="post" action="/admin/pacotes/${pacote.id}/editar">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <label for="editar-cd">CD (Rota)</label>
+        <input id="editar-cd" name="cd" type="text" value="${esc(pacote.cd)}" required>
+        <label for="editar-relacoes">Relações (NumPed)</label>
+        <input id="editar-relacoes" name="relacoes" type="number" min="0" value="${pacote.relacoes ?? 0}" required>
+        <label for="editar-valor">Valor (R$)</label>
+        <input id="editar-valor" name="valor" type="text" value="${(Number(pacote.valor_cents || 0) / 100).toFixed(2).replace('.', ',')}">
+        <button class="botao primario" type="submit">Salvar alterações</button>
+      </form>
+    </section>` : `
+    <p class="aviso aviso-atencao">A edição dos dados deste pacote é exclusiva do perfil DEV.</p>`}
+
     <section class="cartao cartao-azul">
       <h2>Responsável</h2>
       <p>${atribuicao
         ? `<strong>${esc(atribuicao.nome)}</strong> — designado em ${esc(atribuicao.criado_em)}`
         : '<span class="vazio">Este pacote ainda não tem responsável.</span>'}</p>
+      ${ehDev ? `
       <form method="post" action="/admin/pacotes/${pacote.id}/atribuir" ${atribuicao ? 'data-confirmar="Alterar o responsável por este pacote?"' : ''}>
         <input type="hidden" name="csrf" value="${esc(csrf)}">
         <label for="acertador">Acertador</label>
@@ -441,13 +492,13 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, csrf, aviso, erro) 
           ${opcoes}
         </select>
         <button class="botao primario" type="submit">${atribuicao ? 'Alterar responsável' : 'Designar acertador'}</button>
-      </form>
+      </form>` : '<p class="ajuda">Designação e troca de responsável somente pelo perfil DEV.</p>'}
       ${acertadores.length === 0
         ? '<p class="aviso aviso-atencao">Não há acertadores ativos cadastrados. Crie um usuário com perfil Acertador.</p>'
         : ''}
     </section>
 
-    ${pacote.estado === 'aguardando_fechamento' ? `
+    ${pacote.estado === 'aguardando_fechamento' && ehDev ? `
     <section class="cartao cartao-verde">
       <h2>Fechamento</h2>
       <div class="acoes">
@@ -464,6 +515,7 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, csrf, aviso, erro) 
       </div>
     </section>` : ''}
 
+    ${ehDev ? `
     <section class="cartao cartao-vermelho">
       <h2>Excluir pacote</h2>
       <p class="aviso aviso-erro">A exclusão é <strong>permanente</strong>: o pacote, seus dados e seu histórico serão apagados. Não será possível restaurar.</p>
@@ -471,7 +523,7 @@ function pacotePage(sessao, pacote, atribuicao, acertadores, csrf, aviso, erro) 
         <input type="hidden" name="csrf" value="${esc(csrf)}">
         <button class="botao perigo" type="submit">Excluir permanentemente</button>
       </form>
-    </section>
+    </section>` : ''}
 
     <p class="ajuda">Para ver a observação do acertador e o histórico completo, use a tela de Pesquisar.</p>
     <a class="botao secundario" href="/admin/pesquisar?q=${encodeURIComponent(pacote.numero)}">Ver observação e histórico</a>
@@ -654,6 +706,7 @@ module.exports = {
   loginPage,
   adminHome,
   acertadoresPage,
+  acertadorPacotesPage,
   acertadorHome,
   novoPacotePage,
   pesquisarPage,

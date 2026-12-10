@@ -112,11 +112,12 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 - Pacote **fechado não volta** para outro estado; a trava existe no banco.
 - Exclusão de pacote é **permanente**: apaga pacote, atribuições, observações e histórico daquele pacote. Fica um registro global da exclusão.
 - Na importação, relações vêm da coluna **NumPed**; a antiga `NumPedLib` não é usada.
-- **NumPed = 0** e rotas sem "CD" são apagados permanentemente, **exceto** se houver dado manual (responsável, observação ou estado diferente de aberto).
+- **NumPed = 0** é apagado permanentemente. Rotas sem "CD" **não são importadas**; pacotes antigos sem "CD" foram removidos do banco.
 - Coluna **Valor** vira valor em reais do pacote (`valor_cents`).
 - **Acert Ini** preenchido passa o pacote para "Aguardando fechamento no caixa"; **Fecham caixa** preenchido fecha o pacote na seção "Fechados no caixa". Nunca reabrir um pacote fechado.
 - **Abertos no Acerto** conta somente pacotes com responsável ativo.
-- **Somente o perfil DEV** cria e apaga usuários. Administradores têm acesso aos demais recursos, mas não gerenciam usuários.
+- Pacotes sem responsável ficam **fora da listagem normal**, mas continuam no banco, na contagem **Sem responsável** e na Pesquisa.
+- **Somente o perfil DEV** cria/apaga usuários, cria/edita pacotes e designa/troca responsáveis. Administradores apenas consultam, inclusive a tela de Acertadores; podem importar planilha.
 - A importação aceita somente **CSV** por enquanto.
 - NetTerm **não tem integração automática**. Não fazer consultas em massa de números de pacote.
 - Transflow é alimentado por exportação manual de CSV; ocorrências completas ainda não foram implementadas.
@@ -140,7 +141,8 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 - Exclusão permanente sem campo de motivo, apenas confirmação.
 - Importação de CSV: colunas `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`; cópia bruta integral das linhas salva no banco.
 - Arquivos e cópias brutas apagados após 5 meses; pacotes permanecem.
-- Tela de **Acertadores** com quantidade de pacotes por pessoa e símbolo **⚠** quando há observação.
+- Tela de **Acertadores** com nomes clicáveis; cada acertador mostra todos os seus pacotes (inclusive fechados) e totais de pacotes, relações e valor. Sem símbolo de atenção por observação.
+- Edição de pacotes e designação de responsáveis exclusivas do DEV, com verificação no servidor.
 - Apagamento de usuários pelo DEV, preservando vínculos com usuário técnico interno.
 - Nome do site **Caixa Log**, menu fixo, botão voltar ao topo, scroll reveal e realce no hover.
 

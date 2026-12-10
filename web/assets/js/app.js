@@ -22,6 +22,8 @@ const ACOES = {
   pacote_fechado: 'Pacote fechado',
   pacote_excluido: 'Pacote excluído',
   pacote_atualizado_importacao: 'Pacote atualizado por importação',
+  pacote_editado: 'Pacote editado pelo DEV',
+  pacotes_nao_cd_removidos: 'Pacotes sem CD removidos',
   importacao_realizada: 'Importação realizada',
   usuario_criado: 'Usuário criado',
   usuario_alterado: 'Situação do usuário alterada',
@@ -155,7 +157,7 @@ async function renderPainel() {
       <h2>Pacotes</h2>
       <p>Abra um pacote pelo número ou consulte a lista completa.</p>
       <div class="acoes">
-        <a class="botao primario" href="/app/pages/novo-pacote.html">Novo pacote</a>
+        ${SESSAO.perfil === 'dev' ? '<a class="botao primario" href="/app/pages/novo-pacote.html">Novo pacote</a>' : ''}
         <a class="botao secundario" href="/app/pages/pacotes.html">Ver todos os pacotes</a>
         <a class="botao secundario" href="/app/pages/acertadores.html">Acertadores</a>
         <a class="botao aviso-botao" href="/app/pages/importar.html">Importar planilha</a>
@@ -201,7 +203,7 @@ async function renderPacotes() {
         <tbody>${linhas || '<tr><td colspan="7">Nenhum pacote nesta lista.</td></tr>'}</tbody>
       </table>
     </section>
-    <a class="botao primario" href="/app/pages/novo-pacote.html">Novo pacote</a>`);
+    ${SESSAO.perfil === 'dev' ? '<a class="botao primario" href="/app/pages/novo-pacote.html">Novo pacote</a>' : '<p class="ajuda">Cadastro de pacotes somente pelo perfil DEV.</p>'}`);
 
   document.getElementById('filtro-rapido').addEventListener('input', evento => {
     const termo = evento.target.value.trim().toLocaleLowerCase('pt-BR');
@@ -361,9 +363,9 @@ async function renderImportar() {
     <section class="cartao cartao-azul">
       <h2>Como o arquivo é tratado</h2>
       <ul>
-        <li>Usamos somente as colunas <strong>Pac</strong>, <strong>Rota</strong> e <strong>NumPedLib</strong>.</li>
+        <li>Usamos <strong>Pac</strong>, <strong>Rota</strong> (CD), <strong>NumPed</strong>, <strong>Valor</strong>, <strong>Acert Ini</strong> e <strong>Fecham caixa</strong>.</li>
         <li>Pacotes repetidos são atualizados, sem apagar responsável, observação ou histórico.</li>
-        <li>NumPedLib = 0 e rotas sem CD são apagados permanentemente.</li>
+        <li>NumPed = 0 é apagado; rotas sem CD não são importadas.</li>
         <li>Após 5 meses, arquivo e linhas brutas são apagados. Os pacotes permanecem.</li>
       </ul>
     </section>
@@ -511,27 +513,63 @@ async function renderUsuarios() {
 async function renderAcertadores() {
   const dados = await api('/acertadores');
   const linhas = dados.acertadores.map(acertador => `<tr>
-    <td><strong>${esc(acertador.nome)}</strong></td>
+    <td><a class="botao-link" href="/app/pages/acertador-pacotes.html?id=${acertador.id}">${esc(acertador.nome)}</a></td>
     <td>${esc(acertador.login)}</td>
     <td>${acertador.total}</td>
-    <td>${acertador.com_observacao > 0
-      ? '<span class="selo amarelo">⚠ Atenção</span>'
-      : '<span class="ajuda">—</span>'}</td>
   </tr>`).join('');
 
   layout('Acertadores', SESSAO, `
     <h1>Acertadores</h1>
-    <p class="subtitulo">Quantidade de pacotes por acertador. O símbolo ⚠ indica observação para verificar.</p>
+    <p class="subtitulo">Clique no nome do acertador para ver todos os pacotes vinculados a ele.</p>
     <section class="cartao cartao-azul">
       <table>
-        <thead><tr><th>Acertador</th><th>Usuário</th><th>Pacotes</th><th>Observação</th></tr></thead>
-        <tbody>${linhas || '<tr><td colspan="4">Nenhum acertador cadastrado.</td></tr>'}</tbody>
+        <thead><tr><th>Acertador</th><th>Usuário</th><th>Pacotes</th></tr></thead>
+        <tbody>${linhas || '<tr><td colspan="3">Nenhum acertador cadastrado.</td></tr>'}</tbody>
       </table>
     </section>`);
 }
 
+async function renderAcertadorPacotes() {
+  const id = idDaUrl();
+  const dados = await api(`/acertadores/${id}/pacotes`);
+  const acertador = dados.acertador;
+
+  const cartoes = [
+    ['Total de pacotes', dados.resumo.totalPacotes, 'azul'],
+    ['Total de relações', dados.resumo.totalRelacoes, 'amarelo'],
+    ['Valor total', formatarValor(dados.resumo.valorTotalCents), 'verde']
+  ].map(([titulo, valor, cor]) => `
+    <div class="cartao-contador ${cor}">
+      <span class="rotulo">${titulo}</span><strong>${valor}</strong>
+    </div>`).join('');
+
+  const linhas = dados.pacotes.map(p => `<tr>
+    <td><strong>${esc(p.numero)}</strong></td>
+    <td>${esc(p.cd)}</td>
+    <td>${p.relacoes ?? 0}</td>
+    <td>${formatarValor(p.valor_cents)}</td>
+    <td>${seloEstado(p.estado)}</td>
+    <td>${esc(p.designado_em || p.criado_em || '')}</td>
+  </tr>`).join('');
+
+  layout('Pacotes de ' + acertador.nome, SESSAO, `
+    <h1>${esc(acertador.nome)}</h1>
+    <p class="subtitulo">Pacotes atualmente designados a este acertador, inclusive fechados.</p>
+    <div class="grade-contadores">${cartoes}</div>
+    <section class="cartao cartao-azul">
+      <table>
+        <thead><tr>
+          <th>Pacote</th><th>CD</th><th>Relações</th><th>Valor</th><th>Situação</th><th>Designado em</th>
+        </tr></thead>
+        <tbody>${linhas || '<tr><td colspan="6">Nenhum pacote vinculado.</td></tr>'}</tbody>
+      </table>
+    </section>
+    <a class="botao secundario" href="/app/pages/acertadores.html">Voltar para acertadores</a>`);
+}
+
 async function renderPacoteAdmin() {
   const id = idDaUrl();
+  const ehDev = SESSAO.perfil === 'dev';
   const dados = await api(`/pacotes/${id}`);
   const p = dados.pacote;
   const a = dados.atribuicao;
@@ -569,19 +607,34 @@ async function renderPacoteAdmin() {
       </div>
     </section>
 
+    ${ehDev ? `
+    <section class="cartao cartao-azul">
+      <h2>Editar dados do pacote</h2>
+      <form id="form-editar">
+        <label for="editar-cd">CD (Rota)</label>
+        <input id="editar-cd" type="text" value="${esc(p.cd)}" required>
+        <label for="editar-relacoes">Relações (NumPed)</label>
+        <input id="editar-relacoes" type="number" min="0" value="${p.relacoes ?? 0}" required>
+        <label for="editar-valor">Valor (R$)</label>
+        <input id="editar-valor" type="text" value="${(Number(p.valor_cents || 0) / 100).toFixed(2).replace('.', ',')}">
+        <button class="botao primario" type="submit">Salvar alterações</button>
+      </form>
+    </section>` : '<p class="aviso aviso-atencao">A edição dos dados deste pacote é exclusiva do perfil DEV.</p>'}
+
     <section class="cartao cartao-azul">
       <h2>Responsável</h2>
       <p>${a ? `<strong>${esc(a.nome)}</strong> — designado em ${esc(a.criado_em)}` : '<span class="vazio">Este pacote ainda não tem responsável.</span>'}</p>
+      ${ehDev ? `
       <form id="form-atribuir">
         <label for="acertador">Acertador</label>
         <select id="acertador" name="usuario_id" required>
           <option value="">Selecione um acertador</option>${opcoes}
         </select>
         <button class="botao primario" type="submit">${a ? 'Alterar responsável' : 'Designar acertador'}</button>
-      </form>
+      </form>` : '<p class="ajuda">Designação e troca de responsável somente pelo perfil DEV.</p>'}
     </section>
 
-    ${p.estado === 'aguardando_fechamento' ? `
+    ${p.estado === 'aguardando_fechamento' && ehDev ? `
     <section class="cartao cartao-verde">
       <h2>Fechamento</h2>
       <div class="acoes">
@@ -596,13 +649,14 @@ async function renderPacoteAdmin() {
       </div>
     </section>` : ''}
 
+    ${ehDev ? `
     <section class="cartao cartao-vermelho">
       <h2>Excluir pacote</h2>
       <p class="aviso aviso-erro">A exclusão é permanente: o pacote e seu histórico serão apagados.</p>
       <form id="form-excluir">
         <button class="botao perigo" type="submit">Excluir permanentemente</button>
       </form>
-    </section>
+    </section>` : ''}
 
     <details class="historico-detalhes">
       <summary>Ver histórico completo</summary>
@@ -615,16 +669,36 @@ async function renderPacoteAdmin() {
     <a class="botao secundario" href="/app/pages/pacotes.html">Voltar para pacotes</a>`);
 
   const msg = document.getElementById('mensagem-pacote');
-  document.getElementById('form-atribuir').addEventListener('submit', async evento => {
-    evento.preventDefault();
-    try {
-      if (a && !confirmar('Alterar o responsável por este pacote?')) return;
-      await post(`/pacotes/${id}/atribuir`, {
-        usuario_id: document.getElementById('acertador').value, csrf: CSRF
-      });
-      return irPara(`/app/pages/pacote.html?id=${id}&aviso=Responsável atualizado.`);
-    } catch (erro) { msg.innerHTML = mensagem('erro', erro.message); }
-  });
+
+  const formEditar = document.getElementById('form-editar');
+  if (formEditar) {
+    formEditar.addEventListener('submit', async evento => {
+      evento.preventDefault();
+      try {
+        await post(`/pacotes/${id}/editar`, {
+          cd: document.getElementById('editar-cd').value.trim(),
+          relacoes: document.getElementById('editar-relacoes').value,
+          valor: document.getElementById('editar-valor').value.trim(),
+          csrf: CSRF
+        });
+        return irPara(`/app/pages/pacote.html?id=${id}&aviso=Pacote atualizado.`);
+      } catch (erro) { msg.innerHTML = mensagem('erro', erro.message); }
+    });
+  }
+
+  const formAtribuir = document.getElementById('form-atribuir');
+  if (formAtribuir) {
+    formAtribuir.addEventListener('submit', async evento => {
+      evento.preventDefault();
+      try {
+        if (a && !confirmar('Alterar o responsável por este pacote?')) return;
+        await post(`/pacotes/${id}/atribuir`, {
+          usuario_id: document.getElementById('acertador').value, csrf: CSRF
+        });
+        return irPara(`/app/pages/pacote.html?id=${id}&aviso=Responsável atualizado.`);
+      } catch (erro) { msg.innerHTML = mensagem('erro', erro.message); }
+    });
+  }
 
   const formDevolver = document.getElementById('form-devolver');
   if (formDevolver) {
@@ -651,14 +725,17 @@ async function renderPacoteAdmin() {
     });
   }
 
-  document.getElementById('form-excluir').addEventListener('submit', async evento => {
-    evento.preventDefault();
-    if (!confirmar('Tem certeza? O pacote será excluído permanentemente e não poderá ser recuperado.')) return;
-    try {
-      await post(`/pacotes/${id}/excluir`, { csrf: CSRF });
-      return irPara('/app/pages/pacotes.html?aviso=Pacote excluído permanentemente.');
-    } catch (erro) { msg.innerHTML = mensagem('erro', erro.message); }
-  });
+  const formExcluir = document.getElementById('form-excluir');
+  if (formExcluir) {
+    formExcluir.addEventListener('submit', async evento => {
+      evento.preventDefault();
+      if (!confirmar('Tem certeza? O pacote será excluído permanentemente e não poderá ser recuperado.')) return;
+      try {
+        await post(`/pacotes/${id}/excluir`, { csrf: CSRF });
+        return irPara('/app/pages/pacotes.html?aviso=Pacote excluído permanentemente.');
+      } catch (erro) { msg.innerHTML = mensagem('erro', erro.message); }
+    });
+  }
 }
 
 async function renderMeusPacotes() {
@@ -817,7 +894,7 @@ async function iniciar() {
       return irPara('/app/pages/painel.html');
     }
 
-    const paginasAdmin = ['painel', 'pacotes', 'novo-pacote', 'pesquisa', 'acertadores', 'importar', 'usuarios', 'pacote'];
+    const paginasAdmin = ['painel', 'pacotes', 'novo-pacote', 'pesquisa', 'acertadores', 'acertador-pacotes', 'importar', 'usuarios', 'pacote'];
     const paginasAcertador = ['meus-pacotes', 'meu-pacote'];
     const ehGestor = ['administrador', 'dev'].includes(dados.perfil);
 
@@ -835,6 +912,7 @@ async function iniciar() {
       'novo-pacote': renderNovoPacote,
       'pesquisa': renderPesquisa,
       'acertadores': renderAcertadores,
+      'acertador-pacotes': renderAcertadorPacotes,
       'importar': renderImportar,
       'usuarios': renderUsuarios,
       'pacote': renderPacoteAdmin,
