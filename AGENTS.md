@@ -117,7 +117,7 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 - **Acert Ini** preenchido passa o pacote para "Aguardando fechamento no caixa"; **Fecham caixa** preenchido fecha o pacote na seção "Fechados no caixa". Nunca reabrir um pacote fechado.
 - **Abertos no Acerto** conta somente pacotes com responsável ativo.
 - **Fechados** conta todo pacote com `estado = 'fechado'`, inclusive os fechados pela planilha (`fechado_por` vazio).
-- Pacotes sem responsável ficam **fora da listagem normal**, mas continuam no banco, na contagem **Sem responsável** e na Pesquisa.
+- Pacotes sem responsável ficam **fora da listagem normal** e **não têm aba de filtro**, mas continuam no banco, na contagem **Sem responsável** do painel e na Pesquisa.
 - **Somente o perfil DEV** cria/apaga usuários, cria/edita pacotes e designa/troca responsáveis. Administradores apenas consultam, inclusive a tela de Acertadores; podem importar planilha.
 - A importação aceita somente **CSV** por enquanto.
 - NetTerm **não tem integração automática**. Não fazer consultas em massa de números de pacote.

@@ -77,6 +77,7 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - Contador **Fechados** passou a incluir todos os pacotes com estado `fechado`, inclusive os fechados pela planilha (antes só contava fechamentos manuais).
 - Confirmado que o filtro **Sem responsável** traz 3.359 pacotes; a tela foi validada no navegador.
 - Site passou a ter **um único link**: `/app/`. A raiz e `/login` redirecionam para ele.
+- Aba de filtro **Sem responsável** removida da tela de Pacotes; pacotes continuam no banco, na contagem do painel e na Pesquisa.
 - Textos do painel ajustados para "Abertos do Acerto" e "Aguardando fechamento no caixa".
 - As 174 exclusões lógicas antigas do arquivo de exemplo foram convertidas em exclusões permanentes.
 

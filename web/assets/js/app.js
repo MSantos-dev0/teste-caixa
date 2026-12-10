@@ -173,8 +173,7 @@ async function renderPacotes() {
     ['todos', 'Todos'], ['abertos', 'Abertos'],
     ['aguardando', 'Aguardando fechamento'],
     ['fechados', 'Fechados'],
-    ['fechados_caixa', 'Fechados no caixa'],
-    ['sem_responsavel', 'Sem responsável']
+    ['fechados_caixa', 'Fechados no caixa']
   ];
 
   const abas = filtros.map(([chave, nome]) =>

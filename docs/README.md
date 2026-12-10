@@ -113,7 +113,7 @@ Ela usa `fetch` com credenciais para a API em `/api`. O servidor continua respon
 - Pacote repetido é **atualizado** (CD e relações), sem mexer em responsável, observação, estado nem histórico.
 - **NumPed = 0** é apagado permanentemente. Rotas sem "CD" **não são importadas**; os pacotes antigos sem "CD" foram removidos do banco.
 - **Acert Ini** preenchido passa o pacote para **Aguardando fechamento no caixa**; **Fecham caixa** preenchido fecha o pacote na seção **Fechados no caixa**.
-- Pacotes **sem responsável ficam fora da listagem normal**, mas continuam na contagem **Sem responsável** e aparecem na **Pesquisa**. Ao receber um acertador, passam a aparecer na listagem.
+- Pacotes **sem responsável ficam fora da listagem normal** e não têm mais aba de filtro, mas continuam na contagem **Sem responsável** do painel e aparecem na **Pesquisa**. Ao receber um acertador, passam a aparecer na listagem.
 - **Abertos no Acerto** só conta pacotes designados a um acertador.
 - Tela de **Acertadores** com nomes clicáveis e resumo de cada um: total de pacotes, total de relações e valor total. Inclui pacotes fechados. Não há símbolo de atenção por observação.
 - Cada arquivo fica salvo em `storage/importacoes/`. Após **5 meses**, o arquivo e a cópia bruta são apagados automaticamente (na inicialização e a cada importação). Os pacotes e o histórico permanecem.
