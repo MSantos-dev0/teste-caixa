@@ -70,8 +70,8 @@ npm start
 
 Depois abrir:
 
-- `http://localhost:3000/` — interface original gerada no servidor;
-- `http://localhost:3000/app/` — interface em HTML/CSS/JavaScript puro.
+- **`http://localhost:3000/app/` — link único do sistema.**
+- `http://localhost:3000/` agora apenas redireciona para `/app/`; a interface antiga não deve ser usada.
 
 - `seed.js` cria as contas iniciais e grava senhas geradas em `storage/credenciais-iniciais.txt`.
 - O arquivo de credenciais **não é servido pelo navegador** e **não vai para o Git**.
@@ -116,6 +116,7 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 - Coluna **Valor** vira valor em reais do pacote (`valor_cents`).
 - **Acert Ini** preenchido passa o pacote para "Aguardando fechamento no caixa"; **Fecham caixa** preenchido fecha o pacote na seção "Fechados no caixa". Nunca reabrir um pacote fechado.
 - **Abertos no Acerto** conta somente pacotes com responsável ativo.
+- **Fechados** conta todo pacote com `estado = 'fechado'`, inclusive os fechados pela planilha (`fechado_por` vazio).
 - Pacotes sem responsável ficam **fora da listagem normal**, mas continuam no banco, na contagem **Sem responsável** e na Pesquisa.
 - **Somente o perfil DEV** cria/apaga usuários, cria/edita pacotes e designa/troca responsáveis. Administradores apenas consultam, inclusive a tela de Acertadores; podem importar planilha.
 - A importação aceita somente **CSV** por enquanto.

@@ -178,7 +178,7 @@ const servidor = http.createServer(async (req, res) => {
 
     // ---------- Login ----------
     if (caminho === '/login' && req.method === 'GET') {
-      if (sess) return redirecionar(res, '/');
+      return redirecionar(res, '/app/');
       const csrf = seg.tokenAleatorio();
       definirCookie(res, 'csrf_login', csrf);
       return enviar(res, 200, views.loginPage(csrf, null));
@@ -254,10 +254,13 @@ const servidor = http.createServer(async (req, res) => {
       }
     }
 
-    // ---------- Painel ----------
+    // ---------- Entrada única do site ----------
     if (caminho === '/') {
-      if (!sess) return redirecionar(res, '/login');
-      if (sess.trocar_senha_primeiro_acesso) return redirecionar(res, '/trocar-senha');
+      return redirecionar(res, '/app/');
+    }
+
+    if (false) {
+      void sess;
 
       if (['administrador', 'dev'].includes(sess.perfil)) {
         const contadores = {
@@ -268,7 +271,7 @@ const servidor = http.createServer(async (req, res) => {
                AND EXISTS (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)
           `).get().n,
           aguardando: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aguardando_fechamento' AND excluido = 0").get().n,
-          fechados: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0 AND fechado_por IS NOT NULL").get().n,
+          fechados: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0").get().n,
           fechadosCaixa: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0 AND fechado_por IS NULL").get().n,
           semResponsavel: db.prepare(`
             SELECT COUNT(*) AS n
@@ -414,7 +417,7 @@ const servidor = http.createServer(async (req, res) => {
                AND EXISTS (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)
           `).get().n,
           aguardando: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aguardando_fechamento' AND excluido = 0").get().n,
-          fechados: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0 AND fechado_por IS NOT NULL").get().n,
+          fechados: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0").get().n,
           fechadosCaixa: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0 AND fechado_por IS NULL").get().n,
           semResponsavel: db.prepare(`
             SELECT COUNT(*) AS n

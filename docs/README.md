@@ -1,11 +1,10 @@
 # Caixa Log — sistema web interno
 
-O site se chama **Caixa Log**. Ele atende o setor de Acerto de CD da Tambasa Atacadista. Existem duas interfaces sobre o **mesmo banco e as mesmas regras**:
+O site se chama **Caixa Log** e atende o setor de Acerto de CD da Tambasa Atacadista.
 
-- interface original, gerada no servidor, em `http://localhost:3000/`;
-- interface em **HTML5, CSS3 e JavaScript puro**, em `http://localhost:3000/app/`, que consome a API em `/api`.
+**Link único do sistema:** `http://localhost:3000/app/`
 
-Nenhuma das duas depende de framework. O backend Node.js continua necessário para login, banco, regras e importação de arquivos.
+A interface é HTML5, CSS3 e JavaScript puro e consome a API em `/api`. A interface antiga em `/` foi descontinuada: `http://localhost:3000/` redireciona para o link único. O backend Node.js continua necessário para login, banco, regras e importação de arquivos.
 
 ## Como rodar
 
@@ -25,7 +24,7 @@ npm start
 4. Abra no navegador:
 
 ```
-http://localhost:3000
+http://localhost:3000/app/
 ```
 
 Não é preciso instalar nada: o projeto usa apenas o que já vem com o Node.js.

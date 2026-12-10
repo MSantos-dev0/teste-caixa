@@ -74,6 +74,9 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - A exclusão antes era lógica e permitia restauração. Agora é permanente e apaga também os registros ligados ao pacote.
 - O histórico antes aparecia junto com os resultados. Agora aparece somente ao clicar em "Ver histórico completo".
 - Corrigido loop de redirecionamento do perfil DEV entre `painel.html` e `meus-pacotes.html`, que deixava a tela em branco após o login.
+- Contador **Fechados** passou a incluir todos os pacotes com estado `fechado`, inclusive os fechados pela planilha (antes só contava fechamentos manuais).
+- Confirmado que o filtro **Sem responsável** traz 3.359 pacotes; a tela foi validada no navegador.
+- Site passou a ter **um único link**: `/app/`. A raiz e `/login` redirecionam para ele.
 - Textos do painel ajustados para "Abertos do Acerto" e "Aguardando fechamento no caixa".
 - As 174 exclusões lógicas antigas do arquivo de exemplo foram convertidas em exclusões permanentes.
 
