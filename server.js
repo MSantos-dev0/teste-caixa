@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { db, pastaStorage } = require('./src/db');
+const armazenamento = require('./src/armazenamento');
 const seg = require('./src/seguranca');
 const sessaoMod = require('./src/sessao');
 const pacotesMod = require('./src/pacotes');
@@ -121,7 +122,7 @@ function registrar(usuarioId, pacoteId, acao, detalhes) {
   ).run(pacoteId ?? null, usuarioId ?? null, acao, detalhes ?? null);
 }
 
-const servidor = http.createServer(async (req, res) => {
+async function lidar(req, res) {
   let sess = null;
 
   try {
@@ -655,21 +656,17 @@ const servidor = http.createServer(async (req, res) => {
         return json(res, 400, { erro: 'Por enquanto, somente arquivos .csv são aceitos.' });
       }
 
-      const pastaImportacoes = path.join(pastaStorage, 'importacoes');
-      fs.mkdirSync(pastaImportacoes, { recursive: true });
-      const nomeSalvo = `${Date.now()}-${seg.tokenAleatorio().slice(0, 12)}.csv`;
-      const caminhoSalvo = path.join(pastaImportacoes, nomeSalvo);
-      fs.writeFileSync(caminhoSalvo, arquivo.conteudo);
+      const caminhoSalvo = await armazenamento.salvar(nomeOriginal, arquivo.conteudo);
 
       let resultado;
       try {
-        resultado = importacaoMod.processarArquivo(caminhoSalvo, nomeOriginal, sess.usuario_id);
+        resultado = await importacaoMod.processarArquivo(caminhoSalvo, nomeOriginal, sess.usuario_id);
       } catch (erro) {
-        try { fs.unlinkSync(caminhoSalvo); } catch (ignorado) { /* já removido */ }
+        await armazenamento.apagar(caminhoSalvo);
         return json(res, 400, { erro: erro.message });
       }
 
-      const removidos = importacaoMod.limparAntigos();
+      const removidos = await importacaoMod.limparAntigos();
       return json(res, 200, { ...resultado, removidos });
     }
 
@@ -900,21 +897,17 @@ const servidor = http.createServer(async (req, res) => {
         ));
       }
 
-      const pastaImportacoes = path.join(pastaStorage, 'importacoes');
-      fs.mkdirSync(pastaImportacoes, { recursive: true });
-      const nomeSalvo = `${Date.now()}-${seg.tokenAleatorio().slice(0, 12)}.csv`;
-      const caminhoSalvo = path.join(pastaImportacoes, nomeSalvo);
-      fs.writeFileSync(caminhoSalvo, arquivo.conteudo);
+      const caminhoSalvo = await armazenamento.salvar(nomeOriginal, arquivo.conteudo);
 
       let resultado;
       try {
-        resultado = importacaoMod.processarArquivo(caminhoSalvo, nomeOriginal, sess.usuario_id);
+        resultado = await importacaoMod.processarArquivo(caminhoSalvo, nomeOriginal, sess.usuario_id);
       } catch (erro) {
-        try { fs.unlinkSync(caminhoSalvo); } catch (ignorado) { /* já removido */ }
+        await armazenamento.apagar(caminhoSalvo);
         return enviar(res, 400, views.importarPage(sess, sess.csrf_token, null, erro.message));
       }
 
-      const removidos = importacaoMod.limparAntigos();
+      const removidos = await importacaoMod.limparAntigos();
       const aviso = `${resultado.inseridos} inseridos, ${resultado.atualizados} atualizados, ` +
         `${resultado.ignorados} inalterados, ${resultado.erros} erros. ` +
         `${removidos} arquivo(s) antigo(s) limpo(s).`;
@@ -1435,23 +1428,32 @@ const servidor = http.createServer(async (req, res) => {
       res.end();
     }
   }
-});
-
-try {
-  const removidos = importacaoMod.limparAntigos();
-  if (removidos > 0) console.log(`${removidos} importação(ões) antiga(s) removida(s).`);
-} catch (erro) {
-  console.error('[ERRO] Limpeza de importações:', erro.message);
 }
 
-try {
-  const naoCd = pacotesMod.limparPacotesNaoCd();
-  if (naoCd > 0) console.log(`${naoCd} pacote(s) sem "CD" na Rota removido(s).`);
-} catch (erro) {
-  console.error('[ERRO] Limpeza de pacotes não-CD:', erro.message);
+// No servidor local, as limpezas rodam na inicialização.
+// Na Vercel, isso será tratado por uma rotina própria na Etapa 2.
+if (require.main === module) {
+  (async () => {
+    try {
+      const removidos = await importacaoMod.limparAntigos();
+      if (removidos > 0) console.log(`${removidos} importação(ões) antiga(s) removida(s).`);
+    } catch (erro) {
+      console.error('[ERRO] Limpeza de importações:', erro.message);
+    }
+
+    try {
+      const naoCd = pacotesMod.limparPacotesNaoCd();
+      if (naoCd > 0) console.log(`${naoCd} pacote(s) sem "CD" na Rota removido(s).`);
+    } catch (erro) {
+      console.error('[ERRO] Limpeza de pacotes não-CD:', erro.message);
+    }
+
+    const servidor = http.createServer(lidar);
+    servidor.listen(PORTA, () => {
+      console.log(`Caixa Log rodando em http://localhost:${PORTA}`);
+      console.log('Para encerrar, pressione Ctrl + C.');
+    });
+  })();
 }
 
-servidor.listen(PORTA, () => {
-  console.log(`Caixa Log rodando em http://localhost:${PORTA}`);
-  console.log('Para encerrar, pressione Ctrl + C.');
-});
+module.exports = lidar;

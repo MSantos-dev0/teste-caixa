@@ -4,6 +4,30 @@ O site se chama **Caixa Log** e atende o setor de Acerto de CD da Tambasa Atacad
 
 **Link único do sistema:** `http://localhost:3000/app/`
 
+## Preparação para nuvem (em andamento)
+
+A branch `vercel-neon` contém a preparação para hospedar tudo na Vercel:
+
+- `api/index.js` — ponto de entrada das Vercel Functions;
+- `vercel.json` — regras para servir o frontend estático e rotear `/api/*`;
+- `src/armazenamento.js` — salva CSVs no disco local ou no Vercel Blob;
+- `migrations/001_schema.sql` — schema PostgreSQL equivalente ao SQLite;
+- `scripts/migrar-para-neon.js` — migração somente mediante autorização explícita;
+- `.env.example` — modelo das variáveis `DATABASE_URL`, `DIRECT_URL` e `BLOB_READ_WRITE_TOKEN`.
+
+**Nada disso está concluído ainda:** faltam a camada PostgreSQL ativa, testes reais de conexão com o Neon e deploy na Vercel. O SQLite original continua intacto.
+
+### Armazenamento escolhido
+
+Comparado Cloudflare R2 e Vercel Blob. Escolhemos **Vercel Blob**:
+
+- free tier: 1 GB de armazenamento, 10 GB de transferência, 2.000 operações de escrita/mês;
+- os 17 CSVs atuais somam 34 MB;
+- menos complexidade, pois tudo fica dentro da Vercel;
+- Cloudflare R2 tem 10 GB grátis, mas exige cartão cadastrado e configuração S3.
+
+Uploads grandes devem ir direto do navegador para o Blob, pois a Vercel limita o corpo da requisição a 4,5 MB no plano gratuito.
+
 A interface é HTML5, CSS3 e JavaScript puro e consome a API em `/api`. A interface antiga em `/` foi descontinuada: `http://localhost:3000/` redireciona para o link único. O backend Node.js continua necessário para login, banco, regras e importação de arquivos.
 
 ## Como rodar

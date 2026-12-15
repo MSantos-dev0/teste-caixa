@@ -4,7 +4,7 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 
 ## Estado atual
 
-- **Etapa:** migração para frontend HTML/CSS/JavaScript puro em andamento, na branch `migracao-web-pura`. O nome do site agora é **Caixa Log**.
+- **Etapa:** preparação da arquitetura de nuvem na branch **`vercel-neon`** (Vercel Functions + Neon PostgreSQL). O nome do site é **Caixa Log**. A aplicação local com SQLite continua funcionando.
 - **Situação do Git:** branch `migracao-web-pura` com as alterações da migração. Tag `antes-migracao-web-pura` marca o estado anterior. Sem push.
 - **Servidor:** inicia com `npm start` em `http://localhost:3000`. O servidor pode parar de forma inesperada no Windows; confirmar com uma requisição antes de continuar.
 - **Banco local (snapshot recente):** 1.867 pacotes (1.865 abertos, 1 aguardando, 1 fechado), 18 usuários, 14 importações e 14.317 registros no histórico. Os números mudam com o uso.
@@ -59,6 +59,7 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 |---|---|
 | ver `git log` | Migração para HTML/CSS/JS puro, nome Caixa Log, novas colunas da planilha, perfil DEV, apagamento de usuários, tela de Acertadores e efeitos visuais. |
 | ver `git log` | Limpeza dos pacotes sem CD, ocultação dos sem responsável na listagem, tela por acertador com totais, remoção do ⚠ e permissões de edição/designação exclusivas do DEV. |
+| em andamento | Etapa 1 da nuvem: branch `vercel-neon`, dependências `pg` e `@vercel/blob`, handler da Vercel, `vercel.json`, `.env.example`, abstração de armazenamento de CSVs, schema PostgreSQL e script de migração protegido. |
 | `fd91147` | Corrigiu a primeira observação do acertador, removeu o campo de motivo da exclusão e escondeu o histórico até o clique. |
 | `de9bca3` | Tornou a exclusão permanente, inclusive para exclusões automáticas da importação. |
 | `0c80744` | Moveu observação e histórico para a tela de Pesquisa e ampliou os dados na tela de designação. |
@@ -95,11 +96,15 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 
 ## Próximas tarefas
 
-1. Confirmar se a planilha Excel (`.xlsx`) será enviada e, se sim, adicionar esse formato mantendo as regras de `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`.
-2. Definir com a TI hospedagem, HTTPS, backup e retenção antes de pensar em produção.
-3. Criar uma suíte de testes versionada, pelo menos para login/permissões, importação e regras de pacote.
-4. Realizar testes com acertadores reais do setor e ajustar textos/fluxos conforme o retorno.
-5. Revisar se o usuário técnico interno deve continuar oculto ou virar um perfil visível apenas para auditoria.
+1. Ativar a camada PostgreSQL (`src/db.js`) e adaptar os chamados de consulta para `async/await` — Etapa 2 da nuvem.
+2. Obter do usuário as variáveis `DATABASE_URL` (poolada) e `BLOB_READ_WRITE_TOKEN` configuradas no painel da Vercel; não colar no chat.
+3. Executar testes reais de conexão com o Neon e deploy na Vercel.
+4. Migrar os dados somente após autorização explícita, com `EXECUTAR_MIGRACAO=1`.
+5. Confirmar se a planilha Excel (`.xlsx`) será enviada e, se sim, adicionar esse formato mantendo as regras de `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`.
+6. Definir com a TI hospedagem, HTTPS, backup e retenção antes de pensar em produção.
+7. Criar uma suíte de testes versionada, pelo menos para login/permissões, importação e regras de pacote.
+8. Realizar testes com acertadores reais do setor e ajustar textos/fluxos conforme o retorno.
+9. Revisar se o usuário técnico interno deve continuar oculto ou virar um perfil visível apenas para auditoria.
 
 ## Decisões técnicas
 

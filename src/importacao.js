@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { db, pastaStorage } = require('./db');
 const pacotesMod = require('./pacotes');
+const armazenamento = require('./armazenamento');
 
 const MESES_RETENCAO = 5;
 const COLUNAS = {
@@ -97,8 +98,8 @@ function ehRotaCd(rota) {
   return pacotesMod.ehRotaCd(rota);
 }
 
-function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
-  let conteudo = fs.readFileSync(caminhoArquivo, 'utf8');
+async function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
+  let conteudo = (await armazenamento.ler(caminhoArquivo)).toString('utf8');
   if (conteudo.charCodeAt(0) === 0xFEFF) conteudo = conteudo.slice(1);
 
   const primeiraLinha = conteudo.split('\n')[0] || '';
@@ -289,7 +290,7 @@ function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
 }
 
 // Apaga arquivo e cópia bruta após 5 meses. Os pacotes permanecem no sistema.
-function limparAntigos() {
+async function limparAntigos() {
   const antigos = db.prepare(`
     SELECT id, nome_arquivo_original, caminho_arquivo
       FROM importacoes
@@ -312,9 +313,7 @@ function limparAntigos() {
       throw erro;
     }
 
-    if (importacao.caminho_arquivo.startsWith(pastaStorage)) {
-      try { fs.unlinkSync(importacao.caminho_arquivo); } catch (erro) { /* arquivo já ausente */ }
-    }
+    await armazenamento.apagar(importacao.caminho_arquivo);
 
     registrar(null, null, 'importacao_excluida',
       `Arquivo ${path.basename(importacao.nome_arquivo_original)} e linhas brutas apagados após 5 meses.`);

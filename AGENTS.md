@@ -17,6 +17,8 @@ O novo sistema é independente da planilha antiga de controle. O GitHub Pages se
 | JavaScript CommonJS (`require`) | Padrão de módulos usado em todo o projeto |
 | HTML5 + CSS3 + JavaScript puro | Duas interfaces: HTML gerado no servidor (`src/views.js`) e frontend estático em `web/`, que consome `/api` |
 | Módulos JavaScript (`type="module"`) | Organização do frontend em `web/assets/js/` |
+| `pg` | Biblioteca preparada para conectar ao Neon PostgreSQL (ainda não ativada) |
+| `@vercel/blob` | Armazenamento de CSVs na nuvem (somente se `BLOB_READ_WRITE_TOKEN` existir) |
 | Git + GitHub | Histórico e armazenamento do código |
 | GitHub Pages | Página pública estática em `index.html` |
 
@@ -31,7 +33,15 @@ O novo sistema é independente da planilha antiga de controle. O GitHub Pages se
 ├── .gitignore             # Ignora storage/, node_modules/, .env e logs
 ├── package.json           # Scripts: start (node server.js) e seed
 ├── index.html             # Página estática do GitHub Pages
-├── server.js              # Servidor HTTP, rotas, autorização e tratamento de upload
+├── server.js              # Rotas e autorização; exporta handler para Vercel
+├── api/
+│   └── index.js           # Ponto de entrada das Vercel Functions
+├── migrations/
+│   └── 001_schema.sql     # Schema PostgreSQL equivalente ao SQLite
+├── scripts/
+│   └── migrar-para-neon.js # Migração SQLite -> Neon (somente explícita)
+├── vercel.json            # Rewrites e duração da função
+├── .env.example           # Modelo das variáveis de ambiente
 ├── docs/
 │   └── README.md          # Manual de uso (pode ter trechos antigos; AGENTS/PROGRESSO são a referência)
 ├── web/                   # Frontend em HTML/CSS/JS puro (interface nova)
@@ -106,6 +116,8 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 
 - **Nunca** colocar senhas, tokens ou chaves no código ou em documentos versionados.
 - **Nunca** versionar `storage/`.
+- Branch de nuvem: `vercel-neon`. **Não migrar dados, não apagar SQLite e não contratar planos pagos sem autorização.**
+- A migração para Neon só roda com `EXECUTAR_MIGRACAO=1`; nunca executar por acidente.
 - **Não fazer push sem autorização explícita** do usuário.
 - Não executar operações destrutivas do Git (`reset --hard`, `clean -fd`, etc.) sem autorização.
 - Não apagar arquivos ou funcionalidades que já funcionam sem pedir.

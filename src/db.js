@@ -4,8 +4,15 @@ const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
 const raiz = path.join(__dirname, '..');
-const pastaStorage = path.join(raiz, 'storage');
+const modoPostgres = Boolean(process.env.DATABASE_URL || process.env.VERCEL);
+const pastaStorage = modoPostgres
+  ? path.join(require('node:os').tmpdir(), 'caixa-log')
+  : path.join(raiz, 'storage');
 
+// Na nuvem, o banco SQLite não é usado. A camada PostgreSQL será ligada na Etapa 2.
+if (modoPostgres) {
+  module.exports = { db: null, raiz, pastaStorage, modoPostgres: true };
+} else {
 fs.mkdirSync(pastaStorage, { recursive: true });
 
 const db = new DatabaseSync(path.join(pastaStorage, 'aplicacao.db'));
@@ -211,4 +218,5 @@ if (!colunasImportacoes.includes('cabecalhos_json')) {
   db.exec('ALTER TABLE importacoes ADD COLUMN cabecalhos_json TEXT');
 }
 
-module.exports = { db, raiz, pastaStorage };
+module.exports = { db, raiz, pastaStorage, modoPostgres: false };
+}
