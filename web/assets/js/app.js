@@ -355,6 +355,8 @@ async function renderPesquisa() {
 }
 
 async function renderImportar() {
+  const config = await api('/config');
+
   layout('Importar planilha', SESSAO, `
     <h1>Importar planilha</h1>
     <p class="subtitulo">Envie o CSV exportado pelo sistema. O arquivo e uma cópia completa das linhas ficam salvos por 5 meses.</p>
@@ -385,14 +387,38 @@ async function renderImportar() {
     const arquivo = document.getElementById('arquivo').files[0];
     if (!arquivo) return;
 
-    const dados = new FormData();
-    dados.append('csrf', CSRF);
-    dados.append('arquivo', arquivo);
-
     const botao = evento.target.querySelector('button[type="submit"]');
     botao.disabled = true;
+
     try {
-      const resultado = await enviarArquivo(dados);
+      let resultado;
+
+      if (config.blob) {
+        // Na nuvem, o arquivo vai direto do navegador para o Vercel Blob.
+        const info = await post('/blob-token', { nome: arquivo.name, csrf: CSRF });
+        const destino = `${info.apiUrl}/?pathname=${encodeURIComponent(info.pathname)}`;
+        const resposta = await fetch(destino, {
+          method: 'PUT',
+          headers: {
+            authorization: `Bearer ${info.clientToken}`,
+            'x-vercel-blob-store-id': info.storeId,
+            'x-api-version': info.apiVersion,
+            'x-vercel-blob-access': 'private',
+            'x-content-type': 'text/csv',
+            'content-type': 'text/csv'
+          },
+          body: arquivo
+        });
+        if (!resposta.ok) throw new Error('Não foi possível enviar o arquivo para o armazenamento.');
+        const enviado = await resposta.json();
+        resultado = await post('/importar-url', { url: enviado.url, nome: arquivo.name, csrf: CSRF });
+      } else {
+        const dados = new FormData();
+        dados.append('csrf', CSRF);
+        dados.append('arquivo', arquivo);
+        resultado = await enviarArquivo(dados);
+      }
+
       const texto = `${resultado.inseridos} inseridos, ${resultado.atualizados} atualizados, ` +
         `${resultado.ignorados} inalterados, ${resultado.erros} erros. ` +
         `${resultado.removidos} arquivo(s) antigo(s) limpo(s).`;

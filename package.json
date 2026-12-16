@@ -9,7 +9,7 @@
     "migrate:neon": "node scripts/migrar-para-neon.js"
   },
   "dependencies": {
-    "@vercel/blob": "^2.4.0",
+    "@vercel/blob": "2.4.0",
     "pg": "^8.23.1"
   }
 }

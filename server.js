@@ -4,6 +4,7 @@ const path = require('node:path');
 
 const { db, pastaStorage } = require('./src/db');
 const armazenamento = require('./src/armazenamento');
+const { generateClientTokenFromReadWriteToken, parseStoreIdFromReadWriteToken } = require('@vercel/blob/client');
 const seg = require('./src/seguranca');
 const sessaoMod = require('./src/sessao');
 const pacotesMod = require('./src/pacotes');
@@ -116,10 +117,16 @@ function interpretarMultipart(buffer, contentType) {
   return resultado;
 }
 
-function registrar(usuarioId, pacoteId, acao, detalhes) {
-  db.prepare(
+async function registrar(usuarioId, pacoteId, acao, detalhes) {
+  await db.prepare(
     'INSERT INTO historico (pacote_id, usuario_id, acao, detalhes) VALUES (?, ?, ?, ?)'
   ).run(pacoteId ?? null, usuarioId ?? null, acao, detalhes ?? null);
+}
+
+// Conta linhas devolvendo 0 quando a consulta não traz resultado.
+async function contar(sql, ...params) {
+  const linha = await db.prepare(sql).get(...params);
+  return linha ? Number(linha.n) : 0;
 }
 
 async function lidar(req, res) {
@@ -175,7 +182,7 @@ async function lidar(req, res) {
     }
 
     const cookies = sessaoMod.cookiesDaRequisicao(req);
-    sess = sessaoMod.buscarSessao(req);
+    sess = await sessaoMod.buscarSessao(req);
 
     // ---------- Login ----------
     if (caminho === '/login' && req.method === 'GET') {
@@ -196,7 +203,7 @@ async function lidar(req, res) {
       }
 
       const login = String(dados.login || '').trim();
-      const usuario = db.prepare('SELECT * FROM usuarios WHERE login = ?').get(login);
+      const usuario = await db.prepare('SELECT * FROM usuarios WHERE login = ?').get(login);
       const senhaCorreta = usuario && usuario.ativo
         ? seg.verificarSenha(dados.senha || '', usuario.senha_hash)
         : false;
@@ -205,7 +212,7 @@ async function lidar(req, res) {
         return enviar(res, 401, views.loginPage(csrfCookie, 'Usuário ou senha incorretos.'));
       }
 
-      const { token } = sessaoMod.criarSessao(usuario.id);
+      const { token } = await sessaoMod.criarSessao(usuario.id);
       definirCookie(res, 'acsid', token, { maxAge: HORAS_DA_SESSAO * 60 * 60 });
       definirCookie(res, 'csrf_login', '', { maxAge: 0 });
       return redirecionar(res, '/');
@@ -218,7 +225,7 @@ async function lidar(req, res) {
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
         return enviar(res, 403, views.erroPage(sess, 403, 'Acesso negado', 'A solicitação não foi reconhecida.'));
       }
-      sessaoMod.destruirSessao(req);
+      await sessaoMod.destruirSessao(req);
       definirCookie(res, 'acsid', '', { maxAge: 0 });
       return redirecionar(res, '/login');
     }
@@ -243,14 +250,14 @@ async function lidar(req, res) {
           return enviar(res, 400, views.trocarSenhaPage(sess, sess.csrf_token, erro));
         }
 
-        db.prepare(`
+        await db.prepare(`
           UPDATE usuarios
              SET senha_hash = ?, trocar_senha_primeiro_acesso = 0,
                  atualizado_em = datetime('now', 'localtime')
            WHERE id = ?
         `).run(seg.hashSenha(dados.senha), sess.usuario_id);
 
-        registrar(sess.usuario_id, null, 'senha_alterada', 'O usuario alterou a propria senha.');
+        await registrar(sess.usuario_id, null, 'senha_alterada', 'O usuario alterou a propria senha.');
         return redirecionar(res, '/');
       }
     }
@@ -265,16 +272,16 @@ async function lidar(req, res) {
 
       if (['administrador', 'dev'].includes(sess.perfil)) {
         const contadores = {
-          abertos: db.prepare(`
+          abertos: await contar(`
             SELECT COUNT(*) AS n
               FROM pacotes p
              WHERE p.estado = 'aberto' AND p.excluido = 0
                AND EXISTS (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)
-          `).get().n,
-          aguardando: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aguardando_fechamento' AND excluido = 0").get().n,
-          fechados: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0").get().n,
-          fechadosCaixa: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0 AND fechado_por IS NULL").get().n,
-          semResponsavel: db.prepare(`
+          `),
+          aguardando: await contar("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aguardando_fechamento' AND excluido = 0"),
+          fechados: await contar("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0"),
+          fechadosCaixa: await contar("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0 AND fechado_por IS NULL"),
+          semResponsavel: await contar(`
             SELECT COUNT(*) AS n
               FROM pacotes p
              WHERE p.excluido = 0
@@ -282,18 +289,18 @@ async function lidar(req, res) {
                    SELECT 1 FROM atribuicoes a
                     WHERE a.pacote_id = p.id AND a.ativo = 1
              )
-          `).get().n
+          `)
         };
         return enviar(res, 200, views.adminHome(sess, contadores));
       }
 
-      const pacotes = pacotesMod.pacotesDoAcertador(sess.usuario_id);
+      const pacotes = await pacotesMod.pacotesDoAcertador(sess.usuario_id);
       return enviar(res, 200, views.acertadorHome(sess, pacotes));
     }
 
     // ---------- API JSON para o frontend em HTML/CSS/JS puro ----------
-    function apiSessao() {
-      const sess = sessaoMod.buscarSessao(req);
+    async function apiSessao() {
+      const sess = await sessaoMod.buscarSessao(req);
       if (!sess) { json(res, 401, { erro: 'Não autenticado.' }); return null; }
       if (sess.trocar_senha_primeiro_acesso) {
         json(res, 403, {
@@ -305,25 +312,25 @@ async function lidar(req, res) {
       return sess;
     }
 
-    function apiExigirAdmin() {
-      const sess = apiSessao();
+    async function apiExigirAdmin() {
+      const sess = await apiSessao();
       if (!sess) return null;
       if (!['administrador', 'dev'].includes(sess.perfil)) { json(res, 403, { erro: 'Acesso negado.' }); return null; }
       return sess;
     }
 
-    function apiExigirDev() {
-      const sess = apiSessao();
+    async function apiExigirDev() {
+      const sess = await apiSessao();
       if (!sess) return null;
       if (sess.perfil !== 'dev') { json(res, 403, { erro: 'Somente o perfil DEV pode gerenciar usuários.' }); return null; }
       return sess;
     }
 
-    function apiExigirAcertador(pacoteId) {
-      const sess = apiSessao();
+    async function apiExigirAcertador(pacoteId) {
+      const sess = await apiSessao();
       if (!sess) return null;
       if (sess.perfil !== 'acertador') { json(res, 403, { erro: 'Área somente para acertadores.' }); return null; }
-      const pacote = pacotesMod.pacoteDoAcertador(pacoteId, sess.usuario_id);
+      const pacote = await pacotesMod.pacoteDoAcertador(pacoteId, sess.usuario_id);
       if (!pacote) { json(res, 404, { erro: 'Pacote não encontrado ou não designado para você.' }); return null; }
       return { sess, pacote };
     }
@@ -346,13 +353,13 @@ async function lidar(req, res) {
         return json(res, 400, { erro: 'Sessão expirada. Tente novamente.' });
       }
 
-      const usuario = db.prepare('SELECT * FROM usuarios WHERE login = ?').get(String(dados.login || '').trim());
+      const usuario = await db.prepare('SELECT * FROM usuarios WHERE login = ?').get(String(dados.login || '').trim());
       const senhaCorreta = usuario && usuario.ativo
         ? seg.verificarSenha(String(dados.senha || ''), usuario.senha_hash)
         : false;
       if (!senhaCorreta) return json(res, 401, { erro: 'Usuário ou senha incorretos.' });
 
-      const { token } = sessaoMod.criarSessao(usuario.id);
+      const { token } = await sessaoMod.criarSessao(usuario.id);
       definirCookie(res, 'acsid', token, { maxAge: HORAS_DA_SESSAO * 60 * 60 });
       definirCookie(res, 'csrf_login', '', { maxAge: 0 });
       return json(res, 200, {
@@ -364,7 +371,7 @@ async function lidar(req, res) {
     }
 
     if (caminho === '/api/sessao' && req.method === 'GET') {
-      const sess = sessaoMod.buscarSessao(req);
+      const sess = await sessaoMod.buscarSessao(req);
       if (!sess) return json(res, 200, { autenticado: false });
       return json(res, 200, {
         autenticado: true,
@@ -376,17 +383,17 @@ async function lidar(req, res) {
     }
 
     if (caminho === '/api/logout' && req.method === 'POST') {
-      const sess = sessaoMod.buscarSessao(req);
+      const sess = await sessaoMod.buscarSessao(req);
       if (!sess) return json(res, 401, { erro: 'Não autenticado.' });
       const dados = await formulario(req);
       if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Solicitação não reconhecida.' });
-      sessaoMod.destruirSessao(req);
+      await sessaoMod.destruirSessao(req);
       definirCookie(res, 'acsid', '', { maxAge: 0 });
       return json(res, 200, { ok: true });
     }
 
     if (caminho === '/api/trocar-senha' && req.method === 'POST') {
-      const sess = sessaoMod.buscarSessao(req);
+      const sess = await sessaoMod.buscarSessao(req);
       if (!sess) return json(res, 401, { erro: 'Não autenticado.' });
       const dados = await formulario(req);
       let erro = null;
@@ -395,59 +402,59 @@ async function lidar(req, res) {
       else if (dados.senha !== dados.confirmacao) erro = 'As senhas não são iguais.';
       if (erro) return json(res, 400, { erro });
 
-      db.prepare(`
+      await db.prepare(`
         UPDATE usuarios
            SET senha_hash = ?, trocar_senha_primeiro_acesso = 0,
                atualizado_em = datetime('now', 'localtime')
          WHERE id = ?
       `).run(seg.hashSenha(dados.senha), sess.usuario_id);
-      registrar(sess.usuario_id, null, 'senha_alterada', 'O usuario alterou a propria senha.');
+      await registrar(sess.usuario_id, null, 'senha_alterada', 'O usuario alterou a propria senha.');
       return json(res, 200, { ok: true });
     }
 
     if (caminho === '/api/painel' && req.method === 'GET') {
-      const sess = apiSessao();
+      const sess = await apiSessao();
       if (!sess) return;
 
       if (['administrador', 'dev'].includes(sess.perfil)) {
         const contadores = {
-          abertos: db.prepare(`
+          abertos: await contar(`
             SELECT COUNT(*) AS n
               FROM pacotes p
              WHERE p.estado = 'aberto' AND p.excluido = 0
                AND EXISTS (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)
-          `).get().n,
-          aguardando: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aguardando_fechamento' AND excluido = 0").get().n,
-          fechados: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0").get().n,
-          fechadosCaixa: db.prepare("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0 AND fechado_por IS NULL").get().n,
-          semResponsavel: db.prepare(`
+          `),
+          aguardando: await contar("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aguardando_fechamento' AND excluido = 0"),
+          fechados: await contar("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0"),
+          fechadosCaixa: await contar("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0 AND fechado_por IS NULL"),
+          semResponsavel: await contar(`
             SELECT COUNT(*) AS n
               FROM pacotes p
              WHERE p.excluido = 0
                AND NOT EXISTS (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)
-          `).get().n
+          `)
         };
         return json(res, 200, { perfil: 'administrador', contadores });
       }
 
       return json(res, 200, {
         perfil: 'acertador',
-        pacotes: pacotesMod.pacotesDoAcertador(sess.usuario_id)
+        pacotes: await pacotesMod.pacotesDoAcertador(sess.usuario_id)
       });
     }
 
     if (caminho === '/api/pacotes' && req.method === 'GET') {
-      const sess = apiExigirAdmin();
+      const sess = await apiExigirAdmin();
       if (!sess) return;
       const filtro = String(url.searchParams.get('filtro') || 'todos');
-      return json(res, 200, { pacotes: pacotesMod.listarPacotes(filtro) });
+      return json(res, 200, { pacotes: await pacotesMod.listarPacotes(filtro) });
     }
 
     if (caminho === '/api/pacotes/consultar' && req.method === 'GET') {
-      const sess = apiExigirAdmin();
+      const sess = await apiExigirAdmin();
       if (!sess) return;
       const numero = String(url.searchParams.get('numero') || '').trim();
-      const encontrado = numero ? pacotesMod.buscarPorNumero(numero) : null;
+      const encontrado = numero ? await pacotesMod.buscarPorNumero(numero) : null;
       return json(res, 200, {
         encontrado: !!encontrado,
         id: encontrado ? encontrado.id : null,
@@ -456,13 +463,13 @@ async function lidar(req, res) {
     }
 
     if (caminho === '/api/pacotes/buscar-numero' && req.method === 'POST') {
-      const sess = apiExigirAdmin();
+      const sess = await apiExigirAdmin();
       if (!sess) return;
       const dados = await formulario(req);
       if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
       const numero = String(dados.numero || '').trim();
       if (!numero) return json(res, 400, { erro: 'Informe o número do pacote.' });
-      const encontrado = pacotesMod.buscarPorNumero(numero);
+      const encontrado = await pacotesMod.buscarPorNumero(numero);
       return json(res, 200, {
         encontrado: !!encontrado,
         id: encontrado ? encontrado.id : null,
@@ -471,7 +478,7 @@ async function lidar(req, res) {
     }
 
     if (caminho === '/api/pacotes' && req.method === 'POST') {
-      const sess = apiExigirDev();
+      const sess = await apiExigirDev();
       if (!sess) return;
       const dados = await formulario(req);
       const numero = String(dados.numero || '').trim();
@@ -481,20 +488,20 @@ async function lidar(req, res) {
       if (!apiCsrf(sess, dados)) erro = 'Sessão expirada.';
       else if (!numero) erro = 'Informe o número do pacote.';
       else if (!cd) erro = 'Informe o CD.';
-      else if (pacotesMod.buscarPorNumero(numero, true)) erro = 'Esse pacote já está cadastrado.';
+      else if (await pacotesMod.buscarPorNumero(numero, true)) erro = 'Esse pacote já está cadastrado.';
       if (erro) return json(res, 400, { erro });
 
-      const pacote = pacotesMod.criarPacote(numero, cd, sess.usuario_id);
-      registrar(sess.usuario_id, pacote.id, 'pacote_criado', `Pacote ${numero} cadastrado com CD ${cd}.`);
+      const pacote = await pacotesMod.criarPacote(numero, cd, sess.usuario_id);
+      await registrar(sess.usuario_id, pacote.id, 'pacote_criado', `Pacote ${numero} cadastrado com CD ${cd}.`);
       return json(res, 201, { pacote });
     }
 
     const apiEditar = caminho.match(/^\/api\/pacotes\/(\d+)\/editar$/);
     if (apiEditar && req.method === 'POST') {
-      const sess = apiExigirDev();
+      const sess = await apiExigirDev();
       if (!sess) return;
       const pacoteId = Number(apiEditar[1]);
-      const pacote = pacotesMod.buscarPorId(pacoteId);
+      const pacote = await pacotesMod.buscarPorId(pacoteId);
       if (!pacote) return json(res, 404, { erro: 'Pacote não encontrado.' });
 
       const dados = await formulario(req);
@@ -512,46 +519,46 @@ async function lidar(req, res) {
       else if (Number.isNaN(relacoes) || relacoes < 0) erro = 'Informe uma quantidade válida de relações.';
       if (erro) return json(res, 400, { erro });
 
-      db.prepare(`
+      await db.prepare(`
         UPDATE pacotes
            SET cd = ?, relacoes = ?, valor_cents = ?,
                atualizado_em = datetime('now', 'localtime')
          WHERE id = ?
       `).run(cd, relacoes, valorCents, pacoteId);
 
-      registrar(sess.usuario_id, pacoteId, 'pacote_editado',
+      await registrar(sess.usuario_id, pacoteId, 'pacote_editado',
         `CD: ${pacote.cd} → ${cd}. Relações: ${pacote.relacoes} → ${relacoes}. Valor: ${(pacote.valor_cents / 100).toFixed(2)} → ${(valorCents / 100).toFixed(2)}.`);
       return json(res, 200, { ok: true });
     }
 
     const apiDetalhe = caminho.match(/^\/api\/pacotes\/(\d+)$/);
     if (apiDetalhe && req.method === 'GET') {
-      const sess = apiExigirAdmin();
+      const sess = await apiExigirAdmin();
       if (!sess) return;
       const pacoteId = Number(apiDetalhe[1]);
-      const pacote = pacotesMod.buscarPorId(pacoteId);
+      const pacote = await pacotesMod.buscarPorId(pacoteId);
       if (!pacote) return json(res, 404, { erro: 'Pacote não encontrado.' });
       return json(res, 200, {
-        pacote: pacotesMod.enriquecerPacote(pacote),
-        atribuicao: pacotesMod.atribuicaoAtual(pacoteId),
-        acertadores: pacotesMod.listarAcertadores(),
-        historico: pacotesMod.historicoDoPacote(pacoteId)
+        pacote: await pacotesMod.enriquecerPacote(pacote),
+        atribuicao: await pacotesMod.atribuicaoAtual(pacoteId),
+        acertadores: await pacotesMod.listarAcertadores(),
+        historico: await pacotesMod.historicoDoPacote(pacoteId)
       });
     }
 
     const apiAtribuir = caminho.match(/^\/api\/pacotes\/(\d+)\/atribuir$/);
     if (apiAtribuir && req.method === 'POST') {
-      const sess = apiExigirDev();
+      const sess = await apiExigirDev();
       if (!sess) return;
       const pacoteId = Number(apiAtribuir[1]);
       const dados = await formulario(req);
       if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
-      if (!pacotesMod.buscarPorId(pacoteId)) return json(res, 404, { erro: 'Pacote não encontrado.' });
+      if (!await pacotesMod.buscarPorId(pacoteId)) return json(res, 404, { erro: 'Pacote não encontrado.' });
 
       try {
-        const resultado = pacotesMod.atribuir(pacoteId, Number(dados.usuario_id), sess.usuario_id);
+        const resultado = await pacotesMod.atribuir(pacoteId, Number(dados.usuario_id), sess.usuario_id);
         if (resultado.mudou) {
-          registrar(sess.usuario_id, pacoteId,
+          await registrar(sess.usuario_id, pacoteId,
             resultado.anterior ? 'responsavel_alterado' : 'pacote_atribuido',
             resultado.anterior
               ? `De ${resultado.anterior.nome} para ${resultado.nome}.`
@@ -565,7 +572,7 @@ async function lidar(req, res) {
 
     const apiDevolver = caminho.match(/^\/api\/pacotes\/(\d+)\/devolver$/);
     if (apiDevolver && req.method === 'POST') {
-      const sess = apiExigirDev();
+      const sess = await apiExigirDev();
       if (!sess) return;
       const pacoteId = Number(apiDevolver[1]);
       const dados = await formulario(req);
@@ -574,37 +581,37 @@ async function lidar(req, res) {
       if (!motivo) return json(res, 400, { erro: 'Informe o motivo da devolução.' });
 
       let resultado;
-      try { resultado = observacoesMod.devolverParaAberto(pacoteId); }
+      try { resultado = await observacoesMod.devolverParaAberto(pacoteId); }
       catch (erro) { return json(res, 500, { erro: erro.message }); }
       if (!resultado.ok) return json(res, 400, { erro: resultado.motivo });
 
-      registrar(sess.usuario_id, pacoteId, 'devolvido', `Motivo: ${motivo}`);
+      await registrar(sess.usuario_id, pacoteId, 'devolvido', `Motivo: ${motivo}`);
       if (resultado.observacao) {
-        registrar(sess.usuario_id, pacoteId, 'observacao_reaberta', 'A observação voltou a ficar em aberto.');
+        await registrar(sess.usuario_id, pacoteId, 'observacao_reaberta', 'A observação voltou a ficar em aberto.');
       }
       return json(res, 200, { ok: true });
     }
 
     const apiFechar = caminho.match(/^\/api\/pacotes\/(\d+)\/fechar$/);
     if (apiFechar && req.method === 'POST') {
-      const sess = apiExigirDev();
+      const sess = await apiExigirDev();
       if (!sess) return;
       const pacoteId = Number(apiFechar[1]);
       const dados = await formulario(req);
       if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
 
       let resultado;
-      try { resultado = observacoesMod.fecharPacote(pacoteId, sess.usuario_id); }
+      try { resultado = await observacoesMod.fecharPacote(pacoteId, sess.usuario_id); }
       catch (erro) { return json(res, 500, { erro: erro.message }); }
       if (!resultado.ok) return json(res, 400, { erro: resultado.motivo });
 
-      registrar(sess.usuario_id, pacoteId, 'pacote_fechado', `Pacote fechado manualmente por ${sess.nome}.`);
+      await registrar(sess.usuario_id, pacoteId, 'pacote_fechado', `Pacote fechado manualmente por ${sess.nome}.`);
       return json(res, 200, { ok: true });
     }
 
     const apiExcluir = caminho.match(/^\/api\/pacotes\/(\d+)\/excluir$/);
     if (apiExcluir && req.method === 'POST') {
-      const sess = apiExigirDev();
+      const sess = await apiExigirDev();
       if (!sess) return;
       const pacoteId = Number(apiExcluir[1]);
       const dados = await formulario(req);
@@ -612,7 +619,7 @@ async function lidar(req, res) {
 
       let resultado;
       try {
-        resultado = pacotesMod.excluirPacotePermanentemente(
+        resultado = await pacotesMod.excluirPacotePermanentemente(
           pacoteId, sess.usuario_id, 'Exclusão permanente solicitada pelo administrador'
         );
       } catch (erro) { return json(res, 500, { erro: erro.message }); }
@@ -621,18 +628,90 @@ async function lidar(req, res) {
     }
 
     if (caminho === '/api/pesquisar' && req.method === 'GET') {
-      const sess = apiExigirAdmin();
+      const sess = await apiExigirAdmin();
       if (!sess) return;
       const termo = String(url.searchParams.get('q') || '').trim();
-      const resultados = pacotesMod.pesquisarPacotes(termo).map(pacote => ({
-        ...pacote,
-        historico: pacotesMod.historicoDoPacote(pacote.id)
-      }));
+      const lista = await pacotesMod.pesquisarPacotes(termo);
+      const resultados = [];
+      for (const pacote of lista) {
+        resultados.push({
+          ...pacote,
+          historico: await pacotesMod.historicoDoPacote(pacote.id)
+        });
+      }
       return json(res, 200, { termo, resultados });
     }
 
+    if (caminho === '/api/config' && req.method === 'GET') {
+      return json(res, 200, {
+        blob: Boolean(process.env.VERCEL && process.env.BLOB_READ_WRITE_TOKEN)
+      });
+    }
+
+    if (caminho === '/api/blob-token' && req.method === 'POST') {
+      const sess = await apiExigirAdmin();
+      if (!sess) return;
+      if (!process.env.BLOB_READ_WRITE_TOKEN) {
+        return json(res, 400, { erro: 'Armazenamento de arquivos não configurado.' });
+      }
+
+      const dados = await formulario(req);
+      if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
+
+      const nomeOriginal = path.basename(String(dados.nome || '')).replace(/[^a-zA-Z0-9._-]/g, '_');
+      if (!/\.csv$/i.test(nomeOriginal)) {
+        return json(res, 400, { erro: 'Somente arquivos .csv são aceitos.' });
+      }
+
+      const pathname = `importacoes/${Date.now()}-${nomeOriginal}`;
+      const clientToken = await generateClientTokenFromReadWriteToken({
+        token: process.env.BLOB_READ_WRITE_TOKEN,
+        pathname,
+        access: 'private',
+        allowedContentTypes: ['text/csv'],
+        maximumSizeInBytes: 20 * 1024 * 1024,
+        validUntil: Date.now() + 60 * 60 * 1000
+      });
+      const storeId = parseStoreIdFromReadWriteToken(process.env.BLOB_READ_WRITE_TOKEN);
+
+      return json(res, 200, {
+        clientToken,
+        storeId,
+        pathname,
+        apiUrl: 'https://vercel.com/api/blob',
+        apiVersion: '12'
+      });
+    }
+
+    if (caminho === '/api/importar-url' && req.method === 'POST') {
+      const sess = await apiExigirAdmin();
+      if (!sess) return;
+
+      const dados = await formulario(req);
+      if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
+
+      const urlArquivo = String(dados.url || '');
+      const nome = path.basename(String(dados.nome || 'planilha.csv')).replace(/[^a-zA-Z0-9._-]/g, '_');
+      let host = '';
+      try { host = new URL(urlArquivo).hostname; } catch (erro) { host = ''; }
+      if (urlArquivo.startsWith('https://') && /\.blob\.vercel-storage\.com$/i.test(host)) {
+        // URL válida do Blob.
+      } else {
+        return json(res, 400, { erro: 'Endereço de arquivo inválido.' });
+      }
+
+      let resultado;
+      try {
+        resultado = await importacaoMod.processarArquivo(urlArquivo, nome, sess.usuario_id);
+      } catch (erro) {
+        return json(res, 400, { erro: erro.message });
+      }
+      const removidos = await importacaoMod.limparAntigos();
+      return json(res, 200, { ...resultado, removidos });
+    }
+
     if (caminho === '/api/importar' && req.method === 'POST') {
-      const sess = apiExigirAdmin();
+      const sess = await apiExigirAdmin();
       if (!sess) return;
       const tipoConteudo = String(req.headers['content-type'] || '');
       if (!tipoConteudo.toLowerCase().startsWith('multipart/form-data')) {
@@ -671,9 +750,9 @@ async function lidar(req, res) {
     }
 
     if (caminho === '/api/usuarios' && req.method === 'GET') {
-      const sess = apiExigirAdmin();
+      const sess = await apiExigirAdmin();
       if (!sess) return;
-      const usuarios = db.prepare(`
+      const usuarios = await db.prepare(`
         SELECT id, nome, login, perfil, ativo
           FROM usuarios
          WHERE login <> 'sistema@caixalog'
@@ -683,7 +762,7 @@ async function lidar(req, res) {
     }
 
     if (caminho === '/api/usuarios' && req.method === 'POST') {
-      const sess = apiExigirDev();
+      const sess = await apiExigirDev();
       if (!sess) return;
       const dados = await formulario(req);
       const nome = String(dados.nome || '').trim();
@@ -695,21 +774,21 @@ async function lidar(req, res) {
       else if (nome.length < 3) erro = 'Informe o nome da pessoa.';
       else if (login.length < 3 || /\s/.test(login)) erro = 'Informe um usuário válido, sem espaços.';
       else if (!['administrador', 'acertador', 'dev'].includes(perfil)) erro = 'Perfil inválido.';
-      else if (db.prepare('SELECT id FROM usuarios WHERE login = ?').get(login)) erro = 'Esse usuário já está cadastrado.';
+      else if (await db.prepare('SELECT id FROM usuarios WHERE login = ?').get(login)) erro = 'Esse usuário já está cadastrado.';
       if (erro) return json(res, 400, { erro });
 
       const senha = seg.senhaAleatoria();
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO usuarios (nome, login, senha_hash, perfil, ativo, trocar_senha_primeiro_acesso, criado_por)
         VALUES (?, ?, ?, ?, 1, 1, ?)
       `).run(nome, login, seg.hashSenha(senha), perfil, sess.usuario_id);
-      registrar(sess.usuario_id, null, 'usuario_criado', `Usuario ${login} criado com perfil ${perfil}.`);
+      await registrar(sess.usuario_id, null, 'usuario_criado', `Usuario ${login} criado com perfil ${perfil}.`);
       return json(res, 201, { ok: true, nome, login, senha });
     }
 
     const apiSituacao = caminho.match(/^\/api\/usuarios\/(\d+)\/situacao$/);
     if (apiSituacao && req.method === 'POST') {
-      const sess = apiExigirDev();
+      const sess = await apiExigirDev();
       if (!sess) return;
       const dados = await formulario(req);
       if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
@@ -717,21 +796,21 @@ async function lidar(req, res) {
       const id = Number(apiSituacao[1]);
       if (id === sess.usuario_id) return json(res, 400, { erro: 'Você não pode desativar a sua própria conta.' });
 
-      const usuario = db.prepare('SELECT id, login, ativo FROM usuarios WHERE id = ?').get(id);
+      const usuario = await db.prepare('SELECT id, login, ativo FROM usuarios WHERE id = ?').get(id);
       if (!usuario) return json(res, 404, { erro: 'Usuário não encontrado.' });
       if (usuario.login === 'sistema@caixalog') return json(res, 400, { erro: 'O usuário técnico não pode ser alterado.' });
 
       const novaSituacao = usuario.ativo ? 0 : 1;
-      db.prepare("UPDATE usuarios SET ativo = ?, atualizado_em = datetime('now', 'localtime') WHERE id = ?")
+      await db.prepare("UPDATE usuarios SET ativo = ?, atualizado_em = datetime('now', 'localtime') WHERE id = ?")
         .run(novaSituacao, id);
-      registrar(sess.usuario_id, null, 'usuario_alterado',
+      await registrar(sess.usuario_id, null, 'usuario_alterado',
         `Usuario ${usuario.login} ${novaSituacao ? 'ativado' : 'desativado'}.`);
       return json(res, 200, { ok: true, ativo: !!novaSituacao });
     }
 
     const apiExcluirUsuario = caminho.match(/^\/api\/usuarios\/(\d+)\/excluir$/);
     if (apiExcluirUsuario && req.method === 'POST') {
-      const sess = apiExigirDev();
+      const sess = await apiExigirDev();
       if (!sess) return;
       const dados = await formulario(req);
       if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
@@ -740,23 +819,23 @@ async function lidar(req, res) {
       if (id === sess.usuario_id) return json(res, 400, { erro: 'Você não pode apagar a sua própria conta.' });
 
       let resultado;
-      try { resultado = usuariosMod.excluirUsuario(id); }
+      try { resultado = await usuariosMod.excluirUsuario(id); }
       catch (erro) { return json(res, 500, { erro: erro.message }); }
       if (!resultado.ok) return json(res, 400, { erro: resultado.motivo });
       return json(res, 200, { ok: true });
     }
 
     if (caminho === '/api/acertadores' && req.method === 'GET') {
-      const sess = apiExigirAdmin();
+      const sess = await apiExigirAdmin();
       if (!sess) return;
-      return json(res, 200, { acertadores: pacotesMod.contarPorAcertador() });
+      return json(res, 200, { acertadores: await pacotesMod.contarPorAcertador() });
     }
 
     const apiPacotesAcertador = caminho.match(/^\/api\/acertadores\/(\d+)\/pacotes$/);
     if (apiPacotesAcertador && req.method === 'GET') {
-      const sess = apiExigirAdmin();
+      const sess = await apiExigirAdmin();
       if (!sess) return;
-      const acertador = db.prepare(`
+      const acertador = await db.prepare(`
         SELECT id, nome, login FROM usuarios
          WHERE id = ? AND perfil = 'acertador'
       `).get(Number(apiPacotesAcertador[1]));
@@ -764,27 +843,27 @@ async function lidar(req, res) {
 
       return json(res, 200, {
         acertador,
-        pacotes: pacotesMod.pacotesDoAcertadorTodos(acertador.id),
-        resumo: pacotesMod.resumoDoAcertador(acertador.id)
+        pacotes: await pacotesMod.pacotesDoAcertadorTodos(acertador.id),
+        resumo: await pacotesMod.resumoDoAcertador(acertador.id)
       });
     }
 
     if (caminho === '/api/meus-pacotes' && req.method === 'GET') {
-      const sess = apiSessao();
+      const sess = await apiSessao();
       if (!sess) return;
       if (sess.perfil !== 'acertador') return json(res, 403, { erro: 'Área somente para acertadores.' });
-      return json(res, 200, { pacotes: pacotesMod.pacotesDoAcertador(sess.usuario_id) });
+      return json(res, 200, { pacotes: await pacotesMod.pacotesDoAcertador(sess.usuario_id) });
     }
 
     const apiDetalheAcertador = caminho.match(/^\/api\/pacotes\/(\d+)\/acertador$/);
     if (apiDetalheAcertador && req.method === 'GET') {
       const pacoteId = Number(apiDetalheAcertador[1]);
-      const acesso = apiExigirAcertador(pacoteId);
+      const acesso = await apiExigirAcertador(pacoteId);
       if (!acesso) return;
       return json(res, 200, {
         pacote: acesso.pacote,
-        observacao: observacoesMod.observacaoRecente(pacoteId),
-        historico: pacotesMod.historicoDoPacote(pacoteId),
+        observacao: await observacoesMod.observacaoRecente(pacoteId),
+        historico: await pacotesMod.historicoDoPacote(pacoteId),
         csrf: acesso.sess.csrf_token
       });
     }
@@ -792,7 +871,7 @@ async function lidar(req, res) {
     const apiObservacao = caminho.match(/^\/api\/pacotes\/(\d+)\/observacao$/);
     if (apiObservacao && req.method === 'POST') {
       const pacoteId = Number(apiObservacao[1]);
-      const acesso = apiExigirAcertador(pacoteId);
+      const acesso = await apiExigirAcertador(pacoteId);
       if (!acesso) return;
       const dados = await formulario(req);
       const texto = String(dados.texto || '').trim();
@@ -800,12 +879,12 @@ async function lidar(req, res) {
       let erro = null;
       if (!apiCsrf(acesso.sess, dados)) erro = 'Sessão expirada.';
       else if (!texto) erro = 'Escreva o motivo antes de salvar.';
-      else if (pacotesMod.buscarPorId(pacoteId).estado !== 'aberto') erro = 'Este pacote não está mais aberto.';
+      else if ((await pacotesMod.buscarPorId(pacoteId)).estado !== 'aberto') erro = 'Este pacote não está mais aberto.';
       if (erro) return json(res, 400, { erro });
 
-      const anterior = observacoesMod.observacaoEmAberta(pacoteId);
-      const resultado = observacoesMod.salvarObservacao(pacoteId, acesso.sess.usuario_id, texto);
-      registrar(acesso.sess.usuario_id, pacoteId,
+      const anterior = await observacoesMod.observacaoEmAberta(pacoteId);
+      const resultado = await observacoesMod.salvarObservacao(pacoteId, acesso.sess.usuario_id, texto);
+      await registrar(acesso.sess.usuario_id, pacoteId,
         resultado.mudou && anterior ? 'observacao_atualizada' : 'observacao_criada',
         anterior ? `Texto anterior: ${anterior.texto}. Novo texto: ${texto}.` : `Observação: ${texto}.`);
       return json(res, 200, { ok: true });
@@ -814,22 +893,22 @@ async function lidar(req, res) {
     const apiPassar = caminho.match(/^\/api\/pacotes\/(\d+)\/passar$/);
     if (apiPassar && req.method === 'POST') {
       const pacoteId = Number(apiPassar[1]);
-      const acesso = apiExigirAcertador(pacoteId);
+      const acesso = await apiExigirAcertador(pacoteId);
       if (!acesso) return;
       const dados = await formulario(req);
       if (!apiCsrf(acesso.sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
 
       let resultado;
       try {
-        resultado = observacoesMod.passarParaCaixa(pacoteId, acesso.sess.usuario_id, dados.confirmacao);
+        resultado = await observacoesMod.passarParaCaixa(pacoteId, acesso.sess.usuario_id, dados.confirmacao);
       } catch (erro) { return json(res, 500, { erro: erro.message }); }
       if (!resultado.ok) return json(res, 400, { erro: resultado.motivo });
 
       if (resultado.resolveu) {
-        registrar(acesso.sess.usuario_id, pacoteId, 'observacao_resolvida',
+        await registrar(acesso.sess.usuario_id, pacoteId, 'observacao_resolvida',
           `Pendência resolvida: ${resultado.observacao.texto}.`);
       }
-      registrar(acesso.sess.usuario_id, pacoteId, 'passado_caixa', 'Pacote passado para o caixa pelo acertador.');
+      await registrar(acesso.sess.usuario_id, pacoteId, 'passado_caixa', 'Pacote passado para o caixa pelo acertador.');
       return json(res, 200, { ok: true });
     }
 
@@ -847,10 +926,14 @@ async function lidar(req, res) {
     // ---------- Pesquisa de pacotes ----------
     if (caminho === '/admin/pesquisar' && req.method === 'GET') {
       const termo = String(url.searchParams.get('q') || '').trim();
-      const resultados = pacotesMod.pesquisarPacotes(termo).map(pacote => ({
-        ...pacote,
-        historico: pacotesMod.historicoDoPacote(pacote.id)
-      }));
+      const lista = await pacotesMod.pesquisarPacotes(termo);
+      const resultados = [];
+      for (const pacote of lista) {
+        resultados.push({
+          ...pacote,
+          historico: await pacotesMod.historicoDoPacote(pacote.id)
+        });
+      }
       return enviar(res, 200, views.pesquisarPage(sess, termo, resultados));
     }
 
@@ -916,7 +999,7 @@ async function lidar(req, res) {
     }
 
     if (caminho === '/admin/usuarios' && req.method === 'GET') {
-      const usuarios = db.prepare(`
+      const usuarios = await db.prepare(`
         SELECT id, nome, login, perfil, ativo
           FROM usuarios
          WHERE login <> 'sistema@caixalog'
@@ -943,10 +1026,10 @@ async function lidar(req, res) {
       else if (nome.length < 3) erro = 'Informe o nome da pessoa.';
       else if (login.length < 3 || /\s/.test(login)) erro = 'Informe um usuário válido, sem espaços.';
       else if (!['administrador', 'acertador', 'dev'].includes(perfil)) erro = 'Perfil inválido.';
-      else if (db.prepare('SELECT id FROM usuarios WHERE login = ?').get(login)) erro = 'Esse usuário já está cadastrado.';
+      else if (await db.prepare('SELECT id FROM usuarios WHERE login = ?').get(login)) erro = 'Esse usuário já está cadastrado.';
 
       if (erro) {
-        const usuarios = db.prepare(`
+        const usuarios = await db.prepare(`
           SELECT id, nome, login, perfil, ativo
             FROM usuarios
            WHERE login <> 'sistema@caixalog'
@@ -958,12 +1041,12 @@ async function lidar(req, res) {
       }
 
       const senha = seg.senhaAleatoria();
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO usuarios (nome, login, senha_hash, perfil, ativo, trocar_senha_primeiro_acesso, criado_por)
         VALUES (?, ?, ?, ?, 1, 1, ?)
       `).run(nome, login, seg.hashSenha(senha), perfil, sess.usuario_id);
 
-      registrar(sess.usuario_id, null, 'usuario_criado', `Usuario ${login} criado com perfil ${perfil}.`);
+      await registrar(sess.usuario_id, null, 'usuario_criado', `Usuario ${login} criado com perfil ${perfil}.`);
       return enviar(res, 201, views.usuarioCriadoPage(sess, { nome }, senha));
     }
 
@@ -986,7 +1069,7 @@ async function lidar(req, res) {
         ));
       }
 
-      const usuario = db.prepare('SELECT id, login, ativo FROM usuarios WHERE id = ?').get(id);
+      const usuario = await db.prepare('SELECT id, login, ativo FROM usuarios WHERE id = ?').get(id);
       if (!usuario) {
         return enviar(res, 404, views.erroPage(sess, 404, 'Não encontrado', 'Usuário não encontrado.'));
       }
@@ -997,12 +1080,12 @@ async function lidar(req, res) {
       }
 
       const novaSituacao = usuario.ativo ? 0 : 1;
-      db.prepare(`
+      await db.prepare(`
         UPDATE usuarios SET ativo = ?, atualizado_em = datetime('now', 'localtime')
          WHERE id = ?
       `).run(novaSituacao, id);
 
-      registrar(sess.usuario_id, null, 'usuario_alterado',
+      await registrar(sess.usuario_id, null, 'usuario_alterado',
         `Usuario ${usuario.login} ${novaSituacao ? 'ativado' : 'desativado'}.`);
 
       return redirecionar(res, '/admin/usuarios?aviso=' +
@@ -1029,7 +1112,7 @@ async function lidar(req, res) {
       }
 
       let resultado;
-      try { resultado = usuariosMod.excluirUsuario(id); }
+      try { resultado = await usuariosMod.excluirUsuario(id); }
       catch (erro) { return enviar(res, 500, views.erroPage(sess, 500, 'Erro interno', erro.message)); }
       if (!resultado.ok) {
         return enviar(res, 400, views.erroPage(sess, 400, 'Não permitido', resultado.motivo));
@@ -1041,13 +1124,13 @@ async function lidar(req, res) {
 
     if (caminho === '/admin/acertadores' && req.method === 'GET') {
       return enviar(res, 200, views.acertadoresPage(
-        sess, pacotesMod.contarPorAcertador()
+        sess, await pacotesMod.contarPorAcertador()
       ));
     }
 
     const detalheAcertadorLista = caminho.match(/^\/admin\/acertadores\/(\d+)$/);
     if (detalheAcertadorLista && req.method === 'GET') {
-      const acertador = db.prepare(`
+      const acertador = await db.prepare(`
         SELECT id, nome, login FROM usuarios
          WHERE id = ? AND perfil = 'acertador'
       `).get(Number(detalheAcertadorLista[1]));
@@ -1057,22 +1140,22 @@ async function lidar(req, res) {
       return enviar(res, 200, views.acertadorPacotesPage(
         sess,
         acertador,
-        pacotesMod.pacotesDoAcertadorTodos(acertador.id),
-        pacotesMod.resumoDoAcertador(acertador.id)
+        await pacotesMod.pacotesDoAcertadorTodos(acertador.id),
+        await pacotesMod.resumoDoAcertador(acertador.id)
       ));
     }
 
     // ---------- Pacotes ----------
-    function renderPacote(pacoteId, aviso, erro, status = 200) {
-      const pacote = pacotesMod.buscarPorId(pacoteId);
+    async function renderPacote(pacoteId, aviso, erro, status = 200) {
+      const pacote = await pacotesMod.buscarPorId(pacoteId);
       if (!pacote) {
         return enviar(res, 404, views.erroPage(sess, 404, 'Não encontrado', 'Pacote não encontrado.'));
       }
       return enviar(res, status, views.pacotePage(
         sess,
-        pacotesMod.enriquecerPacote(pacote),
-        pacotesMod.atribuicaoAtual(pacote.id),
-        pacotesMod.listarAcertadores(),
+        await pacotesMod.enriquecerPacote(pacote),
+        await pacotesMod.atribuicaoAtual(pacote.id),
+        await pacotesMod.listarAcertadores(),
         sess.csrf_token,
         aviso,
         erro
@@ -1095,7 +1178,7 @@ async function lidar(req, res) {
         return enviar(res, 400, views.novoPacotePage(sess, numero, sess.csrf_token, erro, 1));
       }
 
-      const encontrado = pacotesMod.buscarPorNumero(numero);
+      const encontrado = await pacotesMod.buscarPorNumero(numero);
       if (encontrado) {
         return redirecionar(res,
           `/admin/pacotes/${encontrado.id}?aviso=${encodeURIComponent('Pacote encontrado.')}`);
@@ -1106,13 +1189,13 @@ async function lidar(req, res) {
 
     if (caminho === '/admin/pacotes' && req.method === 'GET') {
       const filtro = String(url.searchParams.get('filtro') || 'todos');
-      return enviar(res, 200, views.pacotesPage(sess, pacotesMod.listarPacotes(filtro), filtro));
+      return enviar(res, 200, views.pacotesPage(sess, await pacotesMod.listarPacotes(filtro), filtro));
     }
 
     // Consulta usada pelo campo de numero: responde sem recarregar a pagina.
     if (caminho === '/admin/pacotes/consultar' && req.method === 'GET') {
       const numero = String(url.searchParams.get('numero') || '').trim();
-      const encontrado = numero ? pacotesMod.buscarPorNumero(numero) : null;
+      const encontrado = numero ? await pacotesMod.buscarPorNumero(numero) : null;
       return enviar(res, 200, JSON.stringify({
         encontrado: !!encontrado,
         id: encontrado ? encontrado.id : null,
@@ -1134,14 +1217,14 @@ async function lidar(req, res) {
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) erro = 'Sessão expirada. Entre novamente.';
       else if (!numero) erro = 'Informe o número do pacote.';
       else if (!cd) erro = 'Informe o CD.';
-      else if (pacotesMod.buscarPorNumero(numero, true)) erro = 'Esse pacote já está cadastrado. Se ele estiver excluído, restaure-o pela lista de Excluídos.';
+      else if (await pacotesMod.buscarPorNumero(numero, true)) erro = 'Esse pacote já está cadastrado. Se ele estiver excluído, restaure-o pela lista de Excluídos.';
 
       if (erro) {
         return enviar(res, 400, views.novoPacotePage(sess, numero, sess.csrf_token, erro, 2));
       }
 
-      const pacote = pacotesMod.criarPacote(numero, cd, sess.usuario_id);
-      registrar(sess.usuario_id, pacote.id, 'pacote_criado',
+      const pacote = await pacotesMod.criarPacote(numero, cd, sess.usuario_id);
+      await registrar(sess.usuario_id, pacote.id, 'pacote_criado',
         `Pacote ${numero} cadastrado com CD ${cd}.`);
 
       return redirecionar(res,
@@ -1156,14 +1239,14 @@ async function lidar(req, res) {
         ));
       }
       const pacoteId = Number(editarPacote[1]);
-      const pacote = pacotesMod.buscarPorId(pacoteId);
+      const pacote = await pacotesMod.buscarPorId(pacoteId);
       if (!pacote) {
         return enviar(res, 404, views.erroPage(sess, 404, 'Não encontrado', 'Pacote não encontrado.'));
       }
 
       const dados = await formulario(req);
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
-        return renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
+        return await renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
       }
 
       const cd = String(dados.cd || '').trim();
@@ -1176,16 +1259,16 @@ async function lidar(req, res) {
       if (!cd) erro = 'Informe o CD.';
       else if (!pacotesMod.ehRotaCd(cd)) erro = 'O CD deve conter a palavra "CD".';
       else if (Number.isNaN(relacoes) || relacoes < 0) erro = 'Informe uma quantidade válida de relações.';
-      if (erro) return renderPacote(pacoteId, null, erro, 400);
+      if (erro) return await renderPacote(pacoteId, null, erro, 400);
 
-      db.prepare(`
+      await db.prepare(`
         UPDATE pacotes
            SET cd = ?, relacoes = ?, valor_cents = ?,
                atualizado_em = datetime('now', 'localtime')
          WHERE id = ?
       `).run(cd, relacoes, valorCents, pacoteId);
 
-      registrar(sess.usuario_id, pacoteId, 'pacote_editado',
+      await registrar(sess.usuario_id, pacoteId, 'pacote_editado',
         `CD: ${pacote.cd} → ${cd}. Relações: ${pacote.relacoes} → ${relacoes}. Valor: ${(pacote.valor_cents / 100).toFixed(2)} → ${(valorCents / 100).toFixed(2)}.`);
 
       return redirecionar(res,
@@ -1194,7 +1277,7 @@ async function lidar(req, res) {
 
     const detalhePacote = caminho.match(/^\/admin\/pacotes\/(\d+)$/);
     if (detalhePacote && req.method === 'GET') {
-      return renderPacote(Number(detalhePacote[1]), url.searchParams.get('aviso'), null);
+      return await renderPacote(Number(detalhePacote[1]), url.searchParams.get('aviso'), null);
     }
 
     const atribuirPacote = caminho.match(/^\/admin\/pacotes\/(\d+)\/atribuir$/);
@@ -1212,14 +1295,14 @@ async function lidar(req, res) {
       }
 
       const pacoteId = Number(atribuirPacote[1]);
-      if (!pacotesMod.buscarPorId(pacoteId)) {
+      if (!await pacotesMod.buscarPorId(pacoteId)) {
         return enviar(res, 404, views.erroPage(sess, 404, 'Não encontrado', 'Pacote não encontrado.'));
       }
 
       try {
-        const resultado = pacotesMod.atribuir(pacoteId, Number(dados.usuario_id), sess.usuario_id);
+        const resultado = await pacotesMod.atribuir(pacoteId, Number(dados.usuario_id), sess.usuario_id);
         if (resultado.mudou) {
-          registrar(sess.usuario_id, pacoteId,
+          await registrar(sess.usuario_id, pacoteId,
             resultado.anterior ? 'responsavel_alterado' : 'pacote_atribuido',
             resultado.anterior
               ? `De ${resultado.anterior.nome} para ${resultado.nome}.`
@@ -1231,7 +1314,7 @@ async function lidar(req, res) {
         return redirecionar(res,
           `/admin/pacotes/${pacoteId}?aviso=${encodeURIComponent(aviso)}`);
       } catch (erro) {
-        return renderPacote(pacoteId, null, erro.message, 400);
+        return await renderPacote(pacoteId, null, erro.message, 400);
       }
     }
 
@@ -1245,22 +1328,22 @@ async function lidar(req, res) {
       const pacoteId = Number(devolver[1]);
       const dados = await formulario(req);
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
-        return renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
+        return await renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
       }
       const motivo = String(dados.motivo || '').trim();
-      if (!motivo) return renderPacote(pacoteId, null, 'Informe o motivo da devolução.', 400);
+      if (!motivo) return await renderPacote(pacoteId, null, 'Informe o motivo da devolução.', 400);
 
       let resultado;
       try {
-        resultado = observacoesMod.devolverParaAberto(pacoteId);
+        resultado = await observacoesMod.devolverParaAberto(pacoteId);
       } catch (erro) {
-        return renderPacote(pacoteId, null, erro.message, 500);
+        return await renderPacote(pacoteId, null, erro.message, 500);
       }
-      if (!resultado.ok) return renderPacote(pacoteId, null, resultado.motivo, 400);
+      if (!resultado.ok) return await renderPacote(pacoteId, null, resultado.motivo, 400);
 
-      registrar(sess.usuario_id, pacoteId, 'devolvido', `Motivo: ${motivo}`);
+      await registrar(sess.usuario_id, pacoteId, 'devolvido', `Motivo: ${motivo}`);
       if (resultado.observacao) {
-        registrar(sess.usuario_id, pacoteId, 'observacao_reaberta',
+        await registrar(sess.usuario_id, pacoteId, 'observacao_reaberta',
           'A observação voltou a ficar em aberto.');
       }
       return redirecionar(res,
@@ -1277,18 +1360,18 @@ async function lidar(req, res) {
       const pacoteId = Number(fechar[1]);
       const dados = await formulario(req);
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
-        return renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
+        return await renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
       }
 
       let resultado;
       try {
-        resultado = observacoesMod.fecharPacote(pacoteId, sess.usuario_id);
+        resultado = await observacoesMod.fecharPacote(pacoteId, sess.usuario_id);
       } catch (erro) {
-        return renderPacote(pacoteId, null, erro.message, 500);
+        return await renderPacote(pacoteId, null, erro.message, 500);
       }
-      if (!resultado.ok) return renderPacote(pacoteId, null, resultado.motivo, 400);
+      if (!resultado.ok) return await renderPacote(pacoteId, null, resultado.motivo, 400);
 
-      registrar(sess.usuario_id, pacoteId, 'pacote_fechado',
+      await registrar(sess.usuario_id, pacoteId, 'pacote_fechado',
         `Pacote fechado manualmente por ${sess.nome}.`);
       return redirecionar(res,
         `/admin/pacotes/${pacoteId}?aviso=${encodeURIComponent('Pacote fechado.')}`);
@@ -1304,26 +1387,26 @@ async function lidar(req, res) {
       const pacoteId = Number(excluir[1]);
       const dados = await formulario(req);
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
-        return renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
+        return await renderPacote(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
       }
       let resultado;
       try {
-        resultado = pacotesMod.excluirPacotePermanentemente(
+        resultado = await pacotesMod.excluirPacotePermanentemente(
           pacoteId,
           sess.usuario_id,
           'Exclusão permanente solicitada pelo administrador'
         );
       } catch (erro) {
-        return renderPacote(pacoteId, null, erro.message, 500);
+        return await renderPacote(pacoteId, null, erro.message, 500);
       }
-      if (!resultado.ok) return renderPacote(pacoteId, null, resultado.motivo, 400);
+      if (!resultado.ok) return await renderPacote(pacoteId, null, resultado.motivo, 400);
 
       return redirecionar(res,
         '/admin/pacotes?aviso=' + encodeURIComponent('Pacote excluído permanentemente.'));
     }
 
     // ---------- Area do acertador ----------
-    function acessoAcertador(pacoteId) {
+    async function acessoAcertador(pacoteId) {
       if (!sess) { redirecionar(res, '/login'); return false; }
       if (sess.trocar_senha_primeiro_acesso) { redirecionar(res, '/trocar-senha'); return false; }
       if (sess.perfil !== 'acertador') {
@@ -1332,7 +1415,7 @@ async function lidar(req, res) {
         ));
         return false;
       }
-      const pacote = pacotesMod.pacoteDoAcertador(pacoteId, sess.usuario_id);
+      const pacote = await pacotesMod.pacoteDoAcertador(pacoteId, sess.usuario_id);
       if (!pacote) {
         enviar(res, 404, views.erroPage(
           sess, 404, 'Não encontrado', 'Pacote não encontrado ou não designado para você.'
@@ -1342,13 +1425,13 @@ async function lidar(req, res) {
       return pacote;
     }
 
-    function renderPacoteAcertador(pacoteId, aviso, erro, status = 200) {
-      const pacote = pacotesMod.pacoteDoAcertador(pacoteId, sess.usuario_id);
+    async function renderPacoteAcertador(pacoteId, aviso, erro, status = 200) {
+      const pacote = await pacotesMod.pacoteDoAcertador(pacoteId, sess.usuario_id);
       return enviar(res, status, views.pacoteAcertadorPage(
         sess,
         pacote,
-        observacoesMod.observacaoRecente(pacoteId),
-        pacotesMod.historicoDoPacote(pacoteId),
+        await observacoesMod.observacaoRecente(pacoteId),
+        await pacotesMod.historicoDoPacote(pacoteId),
         sess.csrf_token,
         aviso,
         erro
@@ -1358,27 +1441,27 @@ async function lidar(req, res) {
     const detalheAcertador = caminho.match(/^\/pacotes\/(\d+)$/);
     if (detalheAcertador && req.method === 'GET') {
       const pacoteId = Number(detalheAcertador[1]);
-      if (!acessoAcertador(pacoteId)) return;
-      return renderPacoteAcertador(pacoteId, url.searchParams.get('aviso'), null);
+      if (!await acessoAcertador(pacoteId)) return;
+      return await renderPacoteAcertador(pacoteId, url.searchParams.get('aviso'), null);
     }
 
     const observar = caminho.match(/^\/pacotes\/(\d+)\/observacao$/);
     if (observar && req.method === 'POST') {
       const pacoteId = Number(observar[1]);
-      if (!acessoAcertador(pacoteId)) return;
+      if (!await acessoAcertador(pacoteId)) return;
 
       const dados = await formulario(req);
       const texto = String(dados.texto || '').trim();
       let erro = null;
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) erro = 'Sessão expirada. Entre novamente.';
       else if (!texto) erro = 'Escreva o motivo antes de salvar.';
-      else if (pacotesMod.buscarPorId(pacoteId).estado !== 'aberto') erro = 'Este pacote não está mais aberto.';
+      else if ((await pacotesMod.buscarPorId(pacoteId)).estado !== 'aberto') erro = 'Este pacote não está mais aberto.';
 
-      if (erro) return renderPacoteAcertador(pacoteId, null, erro, 400);
+      if (erro) return await renderPacoteAcertador(pacoteId, null, erro, 400);
 
-      const anterior = observacoesMod.observacaoEmAberta(pacoteId);
-      const resultado = observacoesMod.salvarObservacao(pacoteId, sess.usuario_id, texto);
-      registrar(sess.usuario_id, pacoteId,
+      const anterior = await observacoesMod.observacaoEmAberta(pacoteId);
+      const resultado = await observacoesMod.salvarObservacao(pacoteId, sess.usuario_id, texto);
+      await registrar(sess.usuario_id, pacoteId,
         resultado.mudou && anterior ? 'observacao_atualizada' : 'observacao_criada',
         anterior ? `Texto anterior: ${anterior.texto}. Novo texto: ${texto}.` : `Observação: ${texto}.`);
 
@@ -1389,26 +1472,26 @@ async function lidar(req, res) {
     const passar = caminho.match(/^\/pacotes\/(\d+)\/passar$/);
     if (passar && req.method === 'POST') {
       const pacoteId = Number(passar[1]);
-      if (!acessoAcertador(pacoteId)) return;
+      if (!await acessoAcertador(pacoteId)) return;
 
       const dados = await formulario(req);
       if (!sessaoMod.validarCsrf(sess, dados.csrf)) {
-        return renderPacoteAcertador(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
+        return await renderPacoteAcertador(pacoteId, null, 'Sessão expirada. Entre novamente.', 403);
       }
 
       let resultado;
       try {
-        resultado = observacoesMod.passarParaCaixa(pacoteId, sess.usuario_id, dados.confirmacao);
+        resultado = await observacoesMod.passarParaCaixa(pacoteId, sess.usuario_id, dados.confirmacao);
       } catch (erro) {
-        return renderPacoteAcertador(pacoteId, null, erro.message, 500);
+        return await renderPacoteAcertador(pacoteId, null, erro.message, 500);
       }
-      if (!resultado.ok) return renderPacoteAcertador(pacoteId, null, resultado.motivo, 400);
+      if (!resultado.ok) return await renderPacoteAcertador(pacoteId, null, resultado.motivo, 400);
 
       if (resultado.resolveu) {
-        registrar(sess.usuario_id, pacoteId, 'observacao_resolvida',
+        await registrar(sess.usuario_id, pacoteId, 'observacao_resolvida',
           `Pendência resolvida: ${resultado.observacao.texto}.`);
       }
-      registrar(sess.usuario_id, pacoteId, 'passado_caixa',
+      await registrar(sess.usuario_id, pacoteId, 'passado_caixa',
         'Pacote passado para o caixa pelo acertador.');
 
       return redirecionar(res,
@@ -1442,7 +1525,7 @@ if (require.main === module) {
     }
 
     try {
-      const naoCd = pacotesMod.limparPacotesNaoCd();
+      const naoCd = await pacotesMod.limparPacotesNaoCd();
       if (naoCd > 0) console.log(`${naoCd} pacote(s) sem "CD" na Rota removido(s).`);
     } catch (erro) {
       console.error('[ERRO] Limpeza de pacotes não-CD:', erro.message);

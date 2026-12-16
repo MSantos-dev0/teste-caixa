@@ -4,8 +4,9 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 
 ## Estado atual
 
-- **Etapa:** preparação da arquitetura de nuvem na branch **`vercel-neon`** (Vercel Functions + Neon PostgreSQL). O nome do site é **Caixa Log**. A aplicação local com SQLite continua funcionando.
-- **Situação do Git:** branch `migracao-web-pura` com as alterações da migração. Tag `antes-migracao-web-pura` marca o estado anterior. Sem push.
+- **Etapa:** arquitetura de nuvem na branch **`vercel-neon`** (Vercel Functions + Neon PostgreSQL + Vercel Blob). O nome do site é **Caixa Log**. A aplicação local com SQLite continua funcionando normalmente.
+- **Situação do Git:** branch `vercel-neon`, último commit `9864f42`; alterações da Etapa 2 ainda não commitadas. Tag `antes-migracao-web-pura` marca o estado anterior. **Sem push.**
+- **Banco na nuvem:** não migrado. `DATABASE_URL` e `BLOB_READ_WRITE_TOKEN` configurados no painel da Vercel; não disponíveis neste computador. Nenhum segredo foi colado no chat.
 - **Servidor:** inicia com `npm start` em `http://localhost:3000`. O servidor pode parar de forma inesperada no Windows; confirmar com uma requisição antes de continuar.
 - **Banco local (snapshot recente):** 1.867 pacotes (1.865 abertos, 1 aguardando, 1 fechado), 18 usuários, 14 importações e 14.317 registros no histórico. Os números mudam com o uso.
 
@@ -22,7 +23,7 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - Botão "Passado para o caixa" com pergunta de resolução quando há observação; bloqueia se a resposta for "não".
 - Devolução para Aberto com motivo e fechamento manual pelo administrador.
 - Exclusão permanente, sem campo de motivo, apenas confirmação.
-- Importação de CSV com as colunas `Pac`, `Rota` e `NumPedLib`, cópia bruta integral salva e limpeza automática após 5 meses.
+- Importação de CSV com as colunas `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`, cópia bruta integral salva e limpeza automática após 5 meses.
 - Tema escuro com menu lateral e interface responsiva.
 - Página estática no GitHub Pages com a apresentação do projeto.
 - Frontend em HTML/CSS/JavaScript puro em `/app/`, usando a API em `/api`.
@@ -35,6 +36,10 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - Pacotes sem responsável fora da listagem normal, mas presentes na contagem e na pesquisa.
 - Tela por acertador com todos os pacotes (inclusive fechados) e totais de pacotes, relações e valor.
 - Símbolo de atenção por observação removido; observações e histórico intactos.
+- Camada de banco com dois modos: SQLite local e PostgreSQL na Vercel, escolhidos por `DATABASE_URL`. Falta variável na nuvem gera erro claro, sem cair para SQLite.
+- Consultas adaptadas para `async/await`; transações usam um único cliente PostgreSQL do início ao fim e liberam a conexão.
+- Upload de CSV na nuvem vai direto do navegador para o Vercel Blob (evita o limite de 4,5 MB da Vercel); leitura de blob privado é autenticada.
+- Testes locais com SQLite (4 scripts temporários) passaram após a adaptação; teste do adaptador PostgreSQL com banco falso também passou.
 
 ### Parcialmente implementado
 
@@ -43,14 +48,15 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - Integração com NetTerm: nenhuma. Não há API nem consulta automática.
 - Não existe suíte de testes versionada no repositório; testes até agora foram scripts temporários fora dele.
 - `docs/README.md` ainda começa com "primeiro corte" e tem uma seção "Próximas partes" desatualizada. `AGENTS.md` e `PROGRESSO.md` são a referência confiável.
+- Conexão real com Neon e execução na Vercel ainda não foram testadas; dependem das variáveis configuradas no painel e/ou deploy de preview autorizado.
+- Limpeza de importações antigas na nuvem acontece após cada importação; não há rotina automática separada na Vercel.
 
 ### Ainda não desenvolvido / pendente
 
 - Importação de arquivos Excel quando o usuário enviar um exemplo real.
 - Ocorrências do Transflow completas.
 - Integração autorizada com NetTerm (somente se a TI permitir; nunca consultas em massa).
-- Definição de hospedagem real para rodar o sistema fora da máquina local (servidor interno ou hospedagem autorizada).
-- Política de backup, retenção e LGPD a ser validada com a TI.
+- Política de backup, retenção e LGPD a ser validada com a TI, incluindo a confirmação de que o store do Blob é privado.
 - Testes com usuários reais do setor.
 
 ## Últimas alterações
@@ -59,7 +65,8 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 |---|---|
 | ver `git log` | Migração para HTML/CSS/JS puro, nome Caixa Log, novas colunas da planilha, perfil DEV, apagamento de usuários, tela de Acertadores e efeitos visuais. |
 | ver `git log` | Limpeza dos pacotes sem CD, ocultação dos sem responsável na listagem, tela por acertador com totais, remoção do ⚠ e permissões de edição/designação exclusivas do DEV. |
-| em andamento | Etapa 1 da nuvem: branch `vercel-neon`, dependências `pg` e `@vercel/blob`, handler da Vercel, `vercel.json`, `.env.example`, abstração de armazenamento de CSVs, schema PostgreSQL e script de migração protegido. |
+| `9864f42` | Etapa 1 da nuvem: branch `vercel-neon`, dependências `pg` e `@vercel/blob@2.4.0`, handler da Vercel, `vercel.json`, `.env.example`, abstração de armazenamento de CSVs, schema PostgreSQL e script de migração protegido. |
+| em andamento | Etapa 2: adaptador PostgreSQL em `src/db.js`, SQLite isolado em `src/db-sqlite.js`, consultas `async/await`, transações com `db.transacao`, upload direto para o Blob e testes locais. |
 | `fd91147` | Corrigiu a primeira observação do acertador, removeu o campo de motivo da exclusão e escondeu o histórico até o clique. |
 | `de9bca3` | Tornou a exclusão permanente, inclusive para exclusões automáticas da importação. |
 | `0c80744` | Moveu observação e histórico para a tela de Pesquisa e ampliou os dados na tela de designação. |
@@ -96,15 +103,14 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 
 ## Próximas tarefas
 
-1. Ativar a camada PostgreSQL (`src/db.js`) e adaptar os chamados de consulta para `async/await` — Etapa 2 da nuvem.
-2. Obter do usuário as variáveis `DATABASE_URL` (poolada) e `BLOB_READ_WRITE_TOKEN` configuradas no painel da Vercel; não colar no chat.
-3. Executar testes reais de conexão com o Neon e deploy na Vercel.
-4. Migrar os dados somente após autorização explícita, com `EXECUTAR_MIGRACAO=1`.
-5. Confirmar se a planilha Excel (`.xlsx`) será enviada e, se sim, adicionar esse formato mantendo as regras de `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`.
-6. Definir com a TI hospedagem, HTTPS, backup e retenção antes de pensar em produção.
-7. Criar uma suíte de testes versionada, pelo menos para login/permissões, importação e regras de pacote.
-8. Realizar testes com acertadores reais do setor e ajustar textos/fluxos conforme o retorno.
-9. Revisar se o usuário técnico interno deve continuar oculto ou virar um perfil visível apenas para auditoria.
+1. Testar a conexão real com o Neon e a execução na Vercel (preview), sem migrar dados.
+2. Confirmar no painel da Vercel que `DATABASE_URL` é a string poolada (`-pooler`) e que o store do Blob é privado; não pedir para colar segredos no chat.
+3. Migrar os dados somente após autorização explícita, com `EXECUTAR_MIGRACAO=1` e `DIRECT_URL`.
+4. Confirmar se a planilha Excel (`.xlsx`) será enviada e, se sim, adicionar esse formato mantendo as regras de `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`.
+5. Definir com a TI hospedagem, HTTPS, backup e retenção antes de pensar em produção.
+6. Criar uma suíte de testes versionada, pelo menos para login/permissões, importação e regras de pacote.
+7. Realizar testes com acertadores reais do setor e ajustar textos/fluxos conforme o retorno.
+8. Revisar se o usuário técnico interno deve continuar oculto ou virar um perfil visível apenas para auditoria.
 
 ## Decisões técnicas
 
@@ -126,6 +132,10 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 | Relações em `NumPed` e valor em `Valor` | Novo layout da planilha informado pelo usuário. |
 | `Acert Ini` e `Fecham caixa` movem o pacote automaticamente | Novo fluxo solicitado; pacote fechado nunca volta. |
 | Nome Caixa Log e efeitos visuais | Identidade nova pedida pelo usuário; mantido o tema escuro anterior. |
+| SQLite local + PostgreSQL na Vercel | Mesmo código de regras nos dois ambientes; `DATABASE_URL` escolhe o modo, sem fallback silencioso na nuvem. |
+| `db.transacao(fn)` para agrupar escritas | Garante que `BEGIN`, consultas e `COMMIT`/`ROLLBACK` usem o mesmo cliente PostgreSQL e liberem a conexão. |
+| Upload direto navegador → Vercel Blob | Arquivos grandes não passam pelo limite de 4,5 MB da Vercel Function; token de cliente com validade curta e tipo/size limitados. |
+| `@vercel/blob` fixado em `2.4.0` | Versão sem vulnerabilidades no `npm audit`; evita atualização automática que as reintroduza. |
 
 ## Continuidade entre sessões
 

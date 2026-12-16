@@ -19,13 +19,12 @@ const FILTROS = {
   excluidos: 'p.excluido = 1'
 };
 
-function listarPacotes(filtro = 'todos') {
+async function listarPacotes(filtro = 'todos') {
   const condicoes = [filtro === 'excluidos' ? 'p.excluido = 1' : 'p.excluido = 0'];
   const extra = FILTROS[filtro];
   if (extra && filtro !== 'excluidos') condicoes.push(extra);
 
-  // Pacotes ainda sem acertador ficam fora da listagem normal, mas continuam
-  // disponíveis na contagem "Sem responsável" e na Pesquisa.
+  // Sem responsável fica fora da listagem normal, mas continua no banco.
   if (filtro !== 'sem_responsavel' && filtro !== 'excluidos') {
     condicoes.push(`EXISTS (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)`);
   }
@@ -44,24 +43,24 @@ function listarPacotes(filtro = 'todos') {
   `).all();
 }
 
-function buscarPorNumero(numero, incluirExcluidos = false) {
+async function buscarPorNumero(numero, incluirExcluidos = false) {
   const filtro = incluirExcluidos ? '' : ' AND excluido = 0';
   return db.prepare(`SELECT * FROM pacotes WHERE numero = ?${filtro}`).get(numero);
 }
 
-function buscarPorId(id) {
+async function buscarPorId(id) {
   return db.prepare('SELECT * FROM pacotes WHERE id = ?').get(id);
 }
 
-function criarPacote(numero, cd, usuarioId) {
-  const info = db.prepare(`
+async function criarPacote(numero, cd, usuarioId) {
+  const info = await db.prepare(`
     INSERT INTO pacotes (numero, cd, estado, criado_por)
     VALUES (?, ?, 'aberto', ?)
   `).run(numero, cd, usuarioId);
   return buscarPorId(Number(info.lastInsertRowid));
 }
 
-function atribuicaoAtual(pacoteId) {
+async function atribuicaoAtual(pacoteId) {
   return db.prepare(`
     SELECT a.id, a.usuario_id, a.atribuido_por, a.criado_em, u.nome
       FROM atribuicoes a
@@ -70,7 +69,7 @@ function atribuicaoAtual(pacoteId) {
   `).get(pacoteId);
 }
 
-function pacoteDoAcertador(pacoteId, usuarioId) {
+async function pacoteDoAcertador(pacoteId, usuarioId) {
   return db.prepare(`
     SELECT p.*
       FROM pacotes p
@@ -79,8 +78,7 @@ function pacoteDoAcertador(pacoteId, usuarioId) {
   `).get(pacoteId, usuarioId);
 }
 
-// Busca ampla para a tela de pesquisa: traz todos os campos relevantes do pacote.
-function pesquisarPacotes(termo) {
+async function pesquisarPacotes(termo) {
   const valores = [];
   let condicao = '';
 
@@ -115,26 +113,32 @@ function pesquisarPacotes(termo) {
   `).all(...valores);
 }
 
-// Completa o pacote com nomes de usuários e arquivo de importação, para a tela de designação.
-function enriquecerPacote(pacote) {
+async function enriquecerPacote(pacote) {
   if (!pacote) return pacote;
-  const nomePorId = id => id
-    ? (db.prepare('SELECT nome FROM usuarios WHERE id = ?').get(id)?.nome ?? null)
-    : null;
+
+  async function nomePorId(id) {
+    if (!id) return null;
+    const linha = await db.prepare('SELECT nome FROM usuarios WHERE id = ?').get(id);
+    return linha ? linha.nome : null;
+  }
+
+  let importacaoNome = null;
+  if (pacote.importacao_id) {
+    const linha = await db.prepare('SELECT nome_arquivo_original FROM importacoes WHERE id = ?')
+      .get(pacote.importacao_id);
+    importacaoNome = linha ? linha.nome_arquivo_original : null;
+  }
 
   return {
     ...pacote,
-    criado_por_nome: nomePorId(pacote.criado_por),
-    fechado_por_nome: nomePorId(pacote.fechado_por),
-    excluido_por_nome: nomePorId(pacote.excluido_por),
-    importacao_nome: pacote.importacao_id
-      ? (db.prepare('SELECT nome_arquivo_original FROM importacoes WHERE id = ?')
-          .get(pacote.importacao_id)?.nome_arquivo_original ?? null)
-      : null
+    criado_por_nome: await nomePorId(pacote.criado_por),
+    fechado_por_nome: await nomePorId(pacote.fechado_por),
+    excluido_por_nome: await nomePorId(pacote.excluido_por),
+    importacao_nome: importacaoNome
   };
 }
 
-function contarPorAcertador() {
+async function contarPorAcertador() {
   return db.prepare(`
     SELECT u.id, u.nome, u.login,
            (SELECT COUNT(*) FROM atribuicoes a
@@ -148,8 +152,7 @@ function contarPorAcertador() {
   `).all();
 }
 
-// Todos os pacotes atualmente vinculados ao acertador, inclusive fechados.
-function pacotesDoAcertadorTodos(usuarioId) {
+async function pacotesDoAcertadorTodos(usuarioId) {
   return db.prepare(`
     SELECT p.id, p.numero, p.cd, p.relacoes, p.valor_cents, p.estado,
            p.criado_em, a.criado_em AS designado_em
@@ -160,8 +163,8 @@ function pacotesDoAcertadorTodos(usuarioId) {
   `).all(usuarioId);
 }
 
-function resumoDoAcertador(usuarioId) {
-  const pacotes = pacotesDoAcertadorTodos(usuarioId);
+async function resumoDoAcertador(usuarioId) {
+  const pacotes = await pacotesDoAcertadorTodos(usuarioId);
   return {
     totalPacotes: pacotes.length,
     totalRelacoes: pacotes.reduce((soma, p) => soma + (Number(p.relacoes) || 0), 0),
@@ -169,42 +172,37 @@ function resumoDoAcertador(usuarioId) {
   };
 }
 
-function registrar(usuarioId, acao, detalhes) {
-  db.prepare(`
+async function registrar(usuarioId, acao, detalhes) {
+  await db.prepare(`
     INSERT INTO historico (pacote_id, usuario_id, acao, detalhes)
     VALUES (NULL, ?, ?, ?)
   `).run(usuarioId ?? null, acao, detalhes ?? null);
 }
 
-// Remove pacotes cuja Rota não contém "CD". Chamado na inicialização.
-function limparPacotesNaoCd() {
-  const linhas = db.prepare('SELECT id, cd FROM pacotes WHERE excluido = 0').all();
+// Remove pacotes cuja Rota não contém "CD".
+async function limparPacotesNaoCd() {
+  const linhas = await db.prepare('SELECT id, cd FROM pacotes WHERE excluido = 0').all();
   const ids = linhas.filter(linha => !ehRotaCd(linha.cd)).map(linha => linha.id);
   if (ids.length === 0) return 0;
 
-  db.exec('BEGIN');
-  try {
+  await db.transacao(async () => {
     for (let inicio = 0; inicio < ids.length; inicio += 400) {
       const lote = ids.slice(inicio, inicio + 400);
       const marcas = lote.map(() => '?').join(',');
-      db.prepare(`DELETE FROM historico WHERE pacote_id IN (${marcas})`).run(...lote);
-      db.prepare(`DELETE FROM observacoes WHERE pacote_id IN (${marcas})`).run(...lote);
-      db.prepare(`DELETE FROM atribuicoes WHERE pacote_id IN (${marcas})`).run(...lote);
-      db.prepare(`DELETE FROM ocorrencias WHERE pacote_id IN (${marcas})`).run(...lote);
-      db.prepare(`DELETE FROM pacotes WHERE id IN (${marcas})`).run(...lote);
+      await db.prepare(`DELETE FROM historico WHERE pacote_id IN (${marcas})`).run(...lote);
+      await db.prepare(`DELETE FROM observacoes WHERE pacote_id IN (${marcas})`).run(...lote);
+      await db.prepare(`DELETE FROM atribuicoes WHERE pacote_id IN (${marcas})`).run(...lote);
+      await db.prepare(`DELETE FROM ocorrencias WHERE pacote_id IN (${marcas})`).run(...lote);
+      await db.prepare(`DELETE FROM pacotes WHERE id IN (${marcas})`).run(...lote);
     }
-    registrar(null, 'pacotes_nao_cd_removidos',
+    await registrar(null, 'pacotes_nao_cd_removidos',
       `${ids.length} pacote(s) sem "CD" na Rota removidos do banco.`);
-    db.exec('COMMIT');
-  } catch (erro) {
-    db.exec('ROLLBACK');
-    throw erro;
-  }
+  });
 
   return ids.length;
 }
 
-function listarAcertadores() {
+async function listarAcertadores() {
   return db.prepare(`
     SELECT id, nome, login
       FROM usuarios
@@ -213,7 +211,7 @@ function listarAcertadores() {
   `).all();
 }
 
-function historicoDoPacote(pacoteId) {
+async function historicoDoPacote(pacoteId) {
   return db.prepare(`
     SELECT h.acao, h.detalhes, h.criado_em,
            COALESCE(u.nome, 'Sistema') AS usuario
@@ -224,7 +222,7 @@ function historicoDoPacote(pacoteId) {
   `).all(pacoteId);
 }
 
-function pacotesDoAcertador(usuarioId) {
+async function pacotesDoAcertador(usuarioId) {
   return db.prepare(`
     SELECT p.id, p.numero, p.cd, p.estado
       FROM pacotes p
@@ -235,9 +233,9 @@ function pacotesDoAcertador(usuarioId) {
 }
 
 // Troca o responsável sem apagar a atribuição anterior.
-function atribuir(pacoteId, usuarioId, atribuidoPor) {
-  const atual = atribuicaoAtual(pacoteId);
-  const acertador = db.prepare(`
+async function atribuir(pacoteId, usuarioId, atribuidoPor) {
+  const atual = await atribuicaoAtual(pacoteId);
+  const acertador = await db.prepare(`
     SELECT id, nome FROM usuarios
      WHERE id = ? AND perfil = 'acertador' AND ativo = 1
   `).get(usuarioId);
@@ -247,50 +245,44 @@ function atribuir(pacoteId, usuarioId, atribuidoPor) {
     return { mudou: false, anterior: atual, nome: acertador.nome };
   }
 
-  db.exec('BEGIN');
-  try {
+  await db.transacao(async () => {
     if (atual) {
-      db.prepare('UPDATE atribuicoes SET ativo = 0 WHERE id = ?').run(atual.id);
+      await db.prepare('UPDATE atribuicoes SET ativo = 0 WHERE id = ?').run(atual.id);
     }
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO atribuicoes (pacote_id, usuario_id, atribuido_por, ativo)
       VALUES (?, ?, ?, 1)
     `).run(pacoteId, acertador.id, atribuidoPor);
-    db.exec('COMMIT');
-  } catch (erro) {
-    db.exec('ROLLBACK');
-    throw erro;
-  }
+  });
 
   return { mudou: true, anterior: atual, nome: acertador.nome };
 }
 
 // Exclusão permanente: apaga o pacote e tudo que está ligado a ele.
-// Fica apenas um registro global da exclusão, para auditoria.
-function excluirPacotePermanentemente(pacoteId, usuarioId, motivo, usarTransacao = true) {
-  const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
+async function excluirPacotePermanentemente(pacoteId, usuarioId, motivo, usarTransacao = true) {
+  const pacote = await db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
   if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
 
-  if (usarTransacao) db.exec('BEGIN');
-  try {
-    db.prepare('DELETE FROM historico WHERE pacote_id = ?').run(pacoteId);
-    db.prepare('DELETE FROM observacoes WHERE pacote_id = ?').run(pacoteId);
-    db.prepare('DELETE FROM atribuicoes WHERE pacote_id = ?').run(pacoteId);
-    db.prepare('DELETE FROM ocorrencias WHERE pacote_id = ?').run(pacoteId);
-    db.prepare('DELETE FROM pacotes WHERE id = ?').run(pacoteId);
+  const executarExclusao = async () => {
+    await db.prepare('DELETE FROM historico WHERE pacote_id = ?').run(pacoteId);
+    await db.prepare('DELETE FROM observacoes WHERE pacote_id = ?').run(pacoteId);
+    await db.prepare('DELETE FROM atribuicoes WHERE pacote_id = ?').run(pacoteId);
+    await db.prepare('DELETE FROM ocorrencias WHERE pacote_id = ?').run(pacoteId);
+    await db.prepare('DELETE FROM pacotes WHERE id = ?').run(pacoteId);
 
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO historico (pacote_id, usuario_id, acao, detalhes)
       VALUES (NULL, ?, 'pacote_excluido', ?)
     `).run(
       usuarioId ?? null,
       `Pacote ${pacote.numero} (${pacote.cd}) excluído permanentemente. Motivo: ${motivo}`
     );
+  };
 
-    if (usarTransacao) db.exec('COMMIT');
-  } catch (erro) {
-    if (usarTransacao) db.exec('ROLLBACK');
-    throw erro;
+  if (usarTransacao) {
+    await db.transacao(executarExclusao);
+  } else {
+    await executarExclusao();
   }
 
   return { ok: true };
@@ -310,6 +302,7 @@ module.exports = {
   contarPorAcertador,
   pacotesDoAcertadorTodos,
   resumoDoAcertador,
+  registrar,
   limparPacotesNaoCd,
   historicoDoPacote,
   pacotesDoAcertador,

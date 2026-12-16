@@ -28,11 +28,25 @@ async function salvar(nomeOriginal, conteudo) {
 }
 
 // Lê um CSV a partir de um caminho local ou de uma URL do Blob.
+// Blobs privados exigem autenticação; a SDK resolve isso com o token configurado.
 async function ler(caminhoOuUrl) {
-  if (String(caminhoOuUrl || '').startsWith('http')) {
-    const resposta = await fetch(caminhoOuUrl);
-    if (!resposta.ok) throw new Error('Não foi possível baixar o arquivo do armazenamento.');
-    return Buffer.from(await resposta.arrayBuffer());
+  const texto = String(caminhoOuUrl || '');
+  if (texto.startsWith('http')) {
+    const url = new URL(texto);
+    if (!/\.blob\.vercel-storage\.com$/i.test(url.hostname)) {
+      throw new Error('Endereço de arquivo não reconhecido.');
+    }
+
+    const { get } = require('@vercel/blob');
+    const acesso = /\.private\./i.test(url.hostname) ? 'private' : 'public';
+    const resultado = await get(texto, {
+      access: acesso,
+      token: process.env.BLOB_READ_WRITE_TOKEN
+    });
+    if (!resultado || !resultado.stream) {
+      throw new Error('Não foi possível baixar o arquivo do armazenamento.');
+    }
+    return Buffer.from(await new Response(resultado.stream).arrayBuffer());
   }
   return fs.readFileSync(caminhoOuUrl);
 }

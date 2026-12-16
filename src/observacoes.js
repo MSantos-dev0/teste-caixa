@@ -1,6 +1,6 @@
 const { db } = require('./db');
 
-function observacaoEmAberta(pacoteId) {
+async function observacaoEmAberta(pacoteId) {
   return db.prepare(`
     SELECT * FROM observacoes
      WHERE pacote_id = ? AND situacao = 'em_aberto'
@@ -8,7 +8,7 @@ function observacaoEmAberta(pacoteId) {
   `).get(pacoteId);
 }
 
-function observacaoRecente(pacoteId) {
+async function observacaoRecente(pacoteId) {
   return db.prepare(`
     SELECT o.*, COALESCE(u.nome, 'Sistema') AS usuario_nome
       FROM observacoes o
@@ -18,12 +18,12 @@ function observacaoRecente(pacoteId) {
   `).get(pacoteId);
 }
 
-function salvarObservacao(pacoteId, usuarioId, texto) {
-  const atual = observacaoEmAberta(pacoteId);
+async function salvarObservacao(pacoteId, usuarioId, texto) {
+  const atual = await observacaoEmAberta(pacoteId);
 
   if (atual) {
     if (atual.texto === texto) return { mudou: false, anterior: texto, atual };
-    db.prepare(`
+    await db.prepare(`
       UPDATE observacoes
          SET texto = ?, atualizado_em = datetime('now', 'localtime')
        WHERE id = ?
@@ -31,11 +31,11 @@ function salvarObservacao(pacoteId, usuarioId, texto) {
     return {
       mudou: true,
       anterior: atual.texto,
-      atual: db.prepare('SELECT * FROM observacoes WHERE id = ?').get(atual.id)
+      atual: await db.prepare('SELECT * FROM observacoes WHERE id = ?').get(atual.id)
     };
   }
 
-  const info = db.prepare(`
+  const info = await db.prepare(`
     INSERT INTO observacoes (pacote_id, usuario_id, texto)
     VALUES (?, ?, ?)
   `).run(pacoteId, usuarioId, texto);
@@ -43,14 +43,14 @@ function salvarObservacao(pacoteId, usuarioId, texto) {
   return {
     mudou: true,
     anterior: '',
-    atual: db.prepare('SELECT * FROM observacoes WHERE id = ?').get(Number(info.lastInsertRowid))
+    atual: await db.prepare('SELECT * FROM observacoes WHERE id = ?').get(Number(info.lastInsertRowid))
   };
 }
 
-function resolverObservacao(pacoteId, usuarioId) {
-  const observacao = observacaoEmAberta(pacoteId);
+async function resolverObservacao(pacoteId, usuarioId) {
+  const observacao = await observacaoEmAberta(pacoteId);
   if (!observacao) return null;
-  db.prepare(`
+  await db.prepare(`
     UPDATE observacoes
        SET situacao = 'resolvida', resolvida_por = ?,
            resolvida_em = datetime('now', 'localtime'),
@@ -60,14 +60,14 @@ function resolverObservacao(pacoteId, usuarioId) {
   return observacao;
 }
 
-function reabrirObservacao(pacoteId) {
-  const observacao = db.prepare(`
+async function reabrirObservacao(pacoteId) {
+  const observacao = await db.prepare(`
     SELECT * FROM observacoes
      WHERE pacote_id = ? AND situacao = 'resolvida'
      ORDER BY id DESC LIMIT 1
   `).get(pacoteId);
   if (!observacao) return null;
-  db.prepare(`
+  await db.prepare(`
     UPDATE observacoes
        SET situacao = 'em_aberto', resolvida_por = NULL, resolvida_em = NULL,
            atualizado_em = datetime('now', 'localtime')
@@ -77,22 +77,20 @@ function reabrirObservacao(pacoteId) {
 }
 
 // Muda o pacote para "Aguardando fechamento".
-// Se houver observação em aberto, exige confirmacao === 'sim'.
-function passarParaCaixa(pacoteId, usuarioId, confirmacao) {
-  const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
+async function passarParaCaixa(pacoteId, usuarioId, confirmacao) {
+  const pacote = await db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
   if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
   if (pacote.excluido) return { ok: false, motivo: 'Este pacote está excluído.' };
   if (pacote.estado !== 'aberto') return { ok: false, motivo: 'Este pacote não está aberto.' };
 
-  const observacao = observacaoEmAberta(pacoteId);
+  const observacao = await observacaoEmAberta(pacoteId);
   if (observacao && confirmacao !== 'sim') {
     return { ok: false, motivo: 'Não foi possível passar: a pendência ainda está em aberto.' };
   }
 
-  db.exec('BEGIN');
-  try {
+  await db.transacao(async () => {
     if (observacao) {
-      db.prepare(`
+      await db.prepare(`
         UPDATE observacoes
            SET situacao = 'resolvida', resolvida_por = ?,
                resolvida_em = datetime('now', 'localtime'),
@@ -100,56 +98,45 @@ function passarParaCaixa(pacoteId, usuarioId, confirmacao) {
          WHERE id = ?
       `).run(usuarioId, observacao.id);
     }
-    db.prepare(`
+    await db.prepare(`
       UPDATE pacotes
          SET estado = 'aguardando_fechamento',
              atualizado_em = datetime('now', 'localtime')
        WHERE id = ?
     `).run(pacoteId);
-    db.exec('COMMIT');
-  } catch (erro) {
-    db.exec('ROLLBACK');
-    throw erro;
-  }
+  });
 
   return { ok: true, resolveu: !!observacao, observacao };
 }
 
-// Somente o administrador devolve. A observação volta a ficar editável.
-function devolverParaAberto(pacoteId) {
-  const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
+async function devolverParaAberto(pacoteId) {
+  const pacote = await db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
   if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
   if (pacote.excluido) return { ok: false, motivo: 'Este pacote está excluído.' };
   if (pacote.estado !== 'aguardando_fechamento') {
     return { ok: false, motivo: 'Só é possível devolver um pacote que está aguardando fechamento.' };
   }
 
-  db.exec('BEGIN');
-  try {
-    db.prepare(`
+  const observacao = await db.transacao(async () => {
+    await db.prepare(`
       UPDATE pacotes
          SET estado = 'aberto', atualizado_em = datetime('now', 'localtime')
        WHERE id = ?
     `).run(pacoteId);
-    const observacao = reabrirObservacao(pacoteId);
-    db.exec('COMMIT');
-    return { ok: true, observacao };
-  } catch (erro) {
-    db.exec('ROLLBACK');
-    throw erro;
-  }
+    return reabrirObservacao(pacoteId);
+  });
+  return { ok: true, observacao };
 }
 
-// Fechamento manual, somente pelo administrador. Reabertura é bloqueada no banco.
-function fecharPacote(pacoteId, usuarioId) {
-  const pacote = db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
+async function fecharPacote(pacoteId, usuarioId) {
+  const pacote = await db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
   if (!pacote) return { ok: false, motivo: 'Pacote não encontrado.' };
   if (pacote.excluido) return { ok: false, motivo: 'Este pacote está excluído.' };
   if (pacote.estado !== 'aguardando_fechamento') {
     return { ok: false, motivo: 'Só é possível fechar um pacote que está aguardando fechamento.' };
   }
 
-  db.prepare(`
+  await db.prepare(`
     UPDATE pacotes
        SET estado = 'fechado',
            fechado_em = datetime('now', 'localtime'),

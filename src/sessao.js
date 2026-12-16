@@ -3,12 +3,12 @@ const { tokenAleatorio, igualdadeSegura } = require('./seguranca');
 
 const HORAS_DA_SESSAO = 8;
 
-function criarSessao(usuarioId) {
+async function criarSessao(usuarioId) {
   const token = tokenAleatorio();
   const csrf = tokenAleatorio();
   const expira = new Date(Date.now() + HORAS_DA_SESSAO * 60 * 60 * 1000).toISOString();
 
-  db.prepare(
+  await db.prepare(
     'INSERT INTO sessoes (token, usuario_id, csrf_token, expira_em) VALUES (?, ?, ?, ?)'
   ).run(token, usuarioId, csrf, expira);
 
@@ -27,14 +27,14 @@ function cookiesDaRequisicao(req) {
   return resultado;
 }
 
-function buscarSessao(req) {
+async function buscarSessao(req) {
   const cookies = cookiesDaRequisicao(req);
   const token = cookies.acsid;
   if (!token) return null;
 
-  db.prepare('DELETE FROM sessoes WHERE expira_em < ?').run(new Date().toISOString());
+  await db.prepare('DELETE FROM sessoes WHERE expira_em < ?').run(new Date().toISOString());
 
-  const sessao = db.prepare(`
+  const sessao = await db.prepare(`
     SELECT s.token, s.csrf_token, s.expira_em,
            u.id AS usuario_id, u.nome, u.login, u.perfil, u.ativo,
            u.trocar_senha_primeiro_acesso
@@ -47,10 +47,10 @@ function buscarSessao(req) {
   return sessao;
 }
 
-function destruirSessao(req) {
+async function destruirSessao(req) {
   const cookies = cookiesDaRequisicao(req);
   if (cookies.acsid) {
-    db.prepare('DELETE FROM sessoes WHERE token = ?').run(cookies.acsid);
+    await db.prepare('DELETE FROM sessoes WHERE token = ?').run(cookies.acsid);
   }
 }
 

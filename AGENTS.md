@@ -11,18 +11,18 @@ O novo sistema é independente da planilha antiga de controle. O GitHub Pages se
 | Item | Uso |
 |---|---|
 | Node.js 24 | Execução do servidor e do código (sem frameworks externos) |
-| `node:sqlite` | Banco de dados local (`storage/aplicacao.db`) |
+| `node:sqlite` | Banco de dados local (`storage/aplicacao.db`); usado somente quando não há `DATABASE_URL` |
 | `node:http` | Servidor HTTP e rotas, escritos à mão em `server.js` |
 | `node:crypto` | Hash de senha (scrypt) e tokens de sessão/CSRF |
 | JavaScript CommonJS (`require`) | Padrão de módulos usado em todo o projeto |
 | HTML5 + CSS3 + JavaScript puro | Duas interfaces: HTML gerado no servidor (`src/views.js`) e frontend estático em `web/`, que consome `/api` |
 | Módulos JavaScript (`type="module"`) | Organização do frontend em `web/assets/js/` |
-| `pg` | Biblioteca preparada para conectar ao Neon PostgreSQL (ainda não ativada) |
-| `@vercel/blob` | Armazenamento de CSVs na nuvem (somente se `BLOB_READ_WRITE_TOKEN` existir) |
+| `pg` | Conexão com Neon PostgreSQL quando `DATABASE_URL` existe |
+| `@vercel/blob` (fixado em `2.4.0`) | Armazenamento de CSVs na nuvem; upload direto do navegador quando `BLOB_READ_WRITE_TOKEN` existe |
 | Git + GitHub | Histórico e armazenamento do código |
 | GitHub Pages | Página pública estática em `index.html` |
 
-**Não há dependências externas.** Não executar `npm install`: o projeto roda apenas com o que já vem no Node.js.
+**Dependências externas apenas para a nuvem:** `pg` e `@vercel/blob@2.4.0`. Localmente o sistema roda com SQLite nativo; na Vercel essas duas bibliotecas são necessárias. Não adicionar outras dependências sem necessidade.
 
 ## 3. Estrutura de pastas e arquivos
 
@@ -31,7 +31,7 @@ O novo sistema é independente da planilha antiga de controle. O GitHub Pages se
 ├── AGENTS.md              # Instruções permanentes (este arquivo)
 ├── PROGRESSO.md           # Memória do desenvolvimento
 ├── .gitignore             # Ignora storage/, node_modules/, .env e logs
-├── package.json           # Scripts: start (node server.js) e seed
+├── package.json           # Scripts: start, seed e migrate:neon (protegido)
 ├── index.html             # Página estática do GitHub Pages
 ├── server.js              # Rotas e autorização; exporta handler para Vercel
 ├── api/
@@ -51,7 +51,9 @@ O novo sistema é independente da planilha antiga de controle. O GitHub Pages se
 │       ├── css/style.css  # Mesmo tema escuro da interface original
 │       └── js/            # api.js, ui.js e app.js (módulos)
 ├── src/
-│   ├── db.js              # Cria o banco, tabelas, índices e migrações simples
+│   ├── db.js              # Escolhe SQLite local ou PostgreSQL; adaptador e db.transacao
+│   ├── db-sqlite.js       # Código SQLite original (tabelas, índices e migrações simples)
+│   ├── armazenamento.js   # Salva/le/apaga CSV no disco local ou no Vercel Blob
 │   ├── seguranca.js       # Hash de senha, tokens, escape de HTML, comparação segura
 │   ├── sessao.js          # Cookies, sessão e validação de CSRF
 │   ├── views.js           # Todas as páginas HTML (funções que retornam strings)
@@ -87,6 +89,8 @@ Depois abrir:
 - O arquivo de credenciais **não é servido pelo navegador** e **não vai para o Git**.
 - Trocar a senha no primeiro acesso é obrigatório.
 - Em produção, definir `HTTPS=1` para cookies seguros.
+- Para testar a nuvem, configurar `DATABASE_URL` (poolada, com `-pooler`) e `BLOB_READ_WRITE_TOKEN` no painel da Vercel. **Nunca** pedir para colar segredos no chat nem salvá-los em arquivos versionados.
+- Sem `DATABASE_URL`, o sistema usa SQLite local. Na Vercel, a ausência de `DATABASE_URL` gera erro: nunca cair para SQLite de forma silenciosa.
 
 ## 5. Como testar
 
@@ -105,7 +109,8 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 - `server.js` é o único ponto de entrada. Rotas são verificadas no servidor.
 - Toda decisão de permissão é feita no servidor, nunca escondendo apenas botões na tela.
 - `views.js` concentra o HTML; funções recebem dados e devolvem strings.
-- Usar *prepared statements* (`db.prepare(...).run/get/all`) para todo acesso ao banco.
+- Usar *prepared statements* (`db.prepare(...).run/get/all`) para todo acesso ao banco, sempre com `await` (as consultas são assíncronas nos dois modos).
+- Agrupar escritas relacionadas com `await db.transacao(fn)`; não usar `BEGIN`/`COMMIT`/`ROLLBACK` soltos nos módulos de regra. A transação usa um único cliente PostgreSQL e libera a conexão.
 - Escapar texto vindo do navegador com `esc()` antes de colocar no HTML.
 - Formulários POST usam token CSRF; sempre validar com `sessaoMod.validarCsrf`.
 - Consultas com `LIKE` em SQLite devem usar aspas simples: `'315%'`.
@@ -117,7 +122,9 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 - **Nunca** colocar senhas, tokens ou chaves no código ou em documentos versionados.
 - **Nunca** versionar `storage/`.
 - Branch de nuvem: `vercel-neon`. **Não migrar dados, não apagar SQLite e não contratar planos pagos sem autorização.**
-- A migração para Neon só roda com `EXECUTAR_MIGRACAO=1`; nunca executar por acidente.
+- A migração para Neon só roda com `EXECUTAR_MIGRACAO=1`; nunca executar por acidente e nunca em inicialização de função serverless.
+- Na Vercel, ausência de `DATABASE_URL` gera erro claro; não tentar SQLite como fallback.
+- Não expor senhas, tokens ou URLs completas em logs. O store do Blob deve ser privado; o upload direto usa `/api/blob-token` e `/api/importar-url` com CSRF.
 - **Não fazer push sem autorização explícita** do usuário.
 - Não executar operações destrutivas do Git (`reset --hard`, `clean -fd`, etc.) sem autorização.
 - Não apagar arquivos ou funcionalidades que já funcionam sem pedir.
@@ -161,7 +168,7 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 
 ## 9. Banco de dados
 
-Arquivo: `storage/aplicacao.db` (SQLite). Tabelas principais:
+Local: `storage/aplicacao.db` (SQLite). Nuvem: Neon PostgreSQL, definido por `DATABASE_URL`. Tabelas principais (iguais nos dois modos):
 
 | Tabela | Finalidade |
 |---|---|
@@ -176,13 +183,15 @@ Arquivo: `storage/aplicacao.db` (SQLite). Tabelas principais:
 | `importacao_erros` | avisos e falhas da importação |
 | `ocorrencias` | reservada para o Transflow (ainda não usada) |
 
-`src/db.js` cria tabelas e colunas faltantes em bancos antigos. Antes de mexer no esquema, conferir esse arquivo.
+`src/db-sqlite.js` cria tabelas e colunas faltantes em bancos antigos; `migrations/001_schema.sql` é o equivalente PostgreSQL. `src/db.js` escolhe o modo e traduz o SQL SQLite para PostgreSQL (datas em TEXT, `?` para `$1`, `INSERT OR IGNORE` para `ON CONFLICT DO NOTHING`). Antes de mexer no esquema, conferir os três arquivos.
 
 ## 10. Integrações
 
 - **NetTerm:** sem API e sem automação. Nada de consultas em massa.
 - **Transflow:** importação manual de CSV exportado. Ocorrências completas pendentes.
-- **GitHub:** repositório `MSantos-dev0/teste-caixa`, branch `main`, remoto `origin`.
+- **Neon PostgreSQL:** ativo quando `DATABASE_URL` existe; conexão poolada na aplicação, direta (`DIRECT_URL`) apenas na migração.
+- **Vercel Blob:** CSVs enviados na nuvem, preferencialmente em store privado; leitura autenticada pela SDK.
+- **GitHub:** repositório `MSantos-dev0/teste-caixa`, branch `main`, remoto `origin`; branch de nuvem `vercel-neon`.
 - **GitHub Pages:** apenas `index.html` estático.
 
 ## 11. Orientação para futuras alterações
