@@ -12,6 +12,7 @@ const observacoesMod = require('./src/observacoes');
 const importacaoMod = require('./src/importacao');
 const usuariosMod = require('./src/usuarios');
 const views = require('./src/views');
+const estaticos = require('./src/estaticos');
 
 const PORTA = Number(process.env.PORTA || 3000);
 const HORAS_DA_SESSAO = 8;
@@ -171,23 +172,31 @@ async function lidar(req, res) {
       const relativo = decodeURIComponent(caminho.slice('/app/'.length)) || 'index.html';
       const seguro = path.normalize(relativo).replace(/^([/\\]|\.\.[/\\])+/, '');
       const arquivo = path.join(webRoot, seguro);
+      const chave = '/' + seguro.replace(/\\/g, '/');
+      const extensao = path.extname(seguro).toLowerCase();
+      const tipos = {
+        '.html': 'text/html; charset=utf-8',
+        '.css': 'text/css; charset=utf-8',
+        '.js': 'application/javascript; charset=utf-8',
+        '.json': 'application/json; charset=utf-8',
+        '.svg': 'image/svg+xml',
+        '.png': 'image/png',
+        '.ico': 'image/x-icon'
+      };
+      const tipo = tipos[extensao] || 'application/octet-stream';
 
       if (!arquivo.startsWith(webRoot)) {
         return enviar(res, 403, 'Acesso negado', 'text/plain; charset=utf-8');
       }
 
+      // No servidor local usa o arquivo do disco, para refletir alterações na hora.
       if (fs.existsSync(arquivo) && fs.statSync(arquivo).isFile()) {
-        const extensao = path.extname(arquivo).toLowerCase();
-        const tipos = {
-          '.html': 'text/html; charset=utf-8',
-          '.css': 'text/css; charset=utf-8',
-          '.js': 'application/javascript; charset=utf-8',
-          '.json': 'application/json; charset=utf-8',
-          '.svg': 'image/svg+xml',
-          '.png': 'image/png',
-          '.ico': 'image/x-icon'
-        };
-        return enviar(res, 200, fs.readFileSync(arquivo), tipos[extensao] || 'application/octet-stream');
+        return enviar(res, 200, fs.readFileSync(arquivo), tipo);
+      }
+
+      // Na Vercel o filesystem pode não conter web/; usa a cópia embutida.
+      if (Object.prototype.hasOwnProperty.call(estaticos, chave)) {
+        return enviar(res, 200, estaticos[chave], tipo);
       }
 
       return enviar(res, 404, 'Arquivo não encontrado', 'text/plain; charset=utf-8');
