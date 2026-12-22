@@ -7,10 +7,5 @@
   "routes": [
     { "src": "^/api/(?<caminho>.*)$", "dest": "/api/index.js?caminho=/api/$caminho" },
     { "src": "/(.*)", "dest": "/public/$1" }
-  ],
-  "functions": {
-    "api/index.js": {
-      "maxDuration": 300
-    }
-  }
+  ]
 }
