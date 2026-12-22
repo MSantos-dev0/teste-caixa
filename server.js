@@ -15,7 +15,24 @@ const views = require('./src/views');
 
 const PORTA = Number(process.env.PORTA || 3000);
 const HORAS_DA_SESSAO = 8;
-const webRoot = path.join(__dirname, 'web');
+
+// No bundle da Vercel, __dirname aponta para o arquivo compilado (server.cjs)
+// e não para a raiz do projeto. Procurar a pasta web em mais de um lugar evita
+// que /app/ e os arquivos estáticos caiam em 404 na função serverless.
+function localizarWebRoot() {
+  const candidatos = [
+    process.env.VERCEL ? path.join(process.cwd(), 'web') : null,
+    path.join(__dirname, 'web'),
+    path.join(__dirname, '..', 'web')
+  ].filter(Boolean);
+
+  for (const candidato of candidatos) {
+    if (fs.existsSync(path.join(candidato, 'index.html'))) return candidato;
+  }
+  return candidatos[0];
+}
+
+const webRoot = localizarWebRoot();
 
 const CABECALHOS_SEGURANCA = {
   'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
