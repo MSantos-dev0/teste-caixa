@@ -5,36 +5,72 @@ const { Pool } = require('pg');
 
 const raiz = path.join(__dirname, '..');
 const modoPostgres = Boolean(process.env.DATABASE_URL);
+const semBancoNaNuvem = Boolean(process.env.VERCEL) && !process.env.DATABASE_URL;
 
-// Na Vercel, nunca cair para SQLite de forma silenciosa.
-if (process.env.VERCEL && !process.env.DATABASE_URL) {
-  throw new Error('DATABASE_URL não configurada na Vercel. Integração encerrada para evitar uso de SQLite.');
+// Traduz o SQL escrito no estilo SQLite para PostgreSQL.
+function traduzirSql(sqlOriginal) {
+  let texto = String(sqlOriginal)
+    .replace(/INSERT\s+OR\s+IGNORE/gi, 'INSERT')
+    .replace(/datetime\(\s*'now'\s*,\s*'-5 months'\s*,\s*'localtime'\s*\)/gi,
+      "to_char(now() - interval '5 months', 'YYYY-MM-DD HH24:MI:SS')")
+    .replace(/datetime\(\s*'now'\s*,\s*'localtime'\s*\)/gi,
+      "to_char(now(), 'YYYY-MM-DD HH24:MI:SS')");
+
+  let numero = 0;
+  texto = texto.replace(/\?/g, () => `$${++numero}`);
+  return texto.trim();
 }
 
-if (!modoPostgres) {
-  const sqlite = require('./db-sqlite');
+// Nunca lança durante a inicialização: um módulo que falha ao carregar fica
+// registrado como vazio no bundle da Vercel e depois devolve `db` undefined.
+// Aqui o erro aparece somente quando alguém tenta usar o banco.
+function criarDbComErro(mensagem) {
+  const falhar = () => { throw new Error(mensagem); };
+  return {
+    prepare() { return { run: falhar, get: falhar, all: falhar }; },
+    exec: falhar,
+    transacao: falhar
+  };
+}
 
-  async function transacao(fn) {
-    sqlite.db.exec('BEGIN');
-    try {
-      const resultado = await fn(sqlite.db);
-      sqlite.db.exec('COMMIT');
-      return resultado;
-    } catch (erro) {
-      sqlite.db.exec('ROLLBACK');
-      throw erro;
-    }
+let db;
+let pastaStorage = path.join(os.tmpdir(), 'caixa-log');
+let transacao;
+
+if (semBancoNaNuvem) {
+  db = criarDbComErro(
+    'DATABASE_URL não configurada na Vercel. Configure a variável no painel ' +
+    '(inclusive no ambiente de Preview) e tente novamente.'
+  );
+  transacao = db.transacao;
+} else if (!modoPostgres) {
+  try {
+    const sqlite = require('./db-sqlite');
+
+    transacao = async function (fn) {
+      sqlite.db.exec('BEGIN');
+      try {
+        const resultado = await fn(sqlite.db);
+        sqlite.db.exec('COMMIT');
+        return resultado;
+      } catch (erro) {
+        sqlite.db.exec('ROLLBACK');
+        throw erro;
+      }
+    };
+
+    // As regras de negócio chamam db.transacao(...) nos dois modos.
+    sqlite.db.transacao = transacao;
+    db = sqlite.db;
+    pastaStorage = sqlite.pastaStorage;
+  } catch (erro) {
+    db = criarDbComErro(`Não foi possível abrir o banco local: ${erro.message}`);
+    transacao = db.transacao;
   }
-
-  // As regras de negócio chamam db.transacao(...) nos dois modos.
-  sqlite.db.transacao = transacao;
-
-  module.exports = { ...sqlite, db: sqlite.db, modoPostgres: false, transacao };
 } else {
-  const pastaStorage = path.join(os.tmpdir(), 'caixa-log');
   const contexto = new AsyncLocalStorage();
 
-  // Pool pequeno: Neon já faz pooling pelo endpoint -pooler.
+  // Pool pequeno: o Neon já faz pooling pelo endpoint -pooler.
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: true },
@@ -42,20 +78,6 @@ if (!modoPostgres) {
     idleTimeoutMillis: 10000,
     connectionTimeoutMillis: 10000
   });
-
-  // Traduz o SQL espresso no código SQLite para PostgreSQL.
-  function traduzirSql(sqlOriginal) {
-    let texto = String(sqlOriginal)
-      .replace(/INSERT\s+OR\s+IGNORE/gi, 'INSERT')
-      .replace(/datetime\(\s*'now'\s*,\s*'-5 months'\s*,\s*'localtime'\s*\)/gi,
-        "to_char(now() - interval '5 months', 'YYYY-MM-DD HH24:MI:SS')")
-      .replace(/datetime\(\s*'now'\s*,\s*'localtime'\s*\)/gi,
-        "to_char(now(), 'YYYY-MM-DD HH24:MI:SS')");
-
-    let numero = 0;
-    texto = texto.replace(/\?/g, () => `$${++numero}`);
-    return texto.trim();
-  }
 
   async function executar(sql, params = []) {
     const atual = contexto.getStore();
@@ -120,10 +142,8 @@ if (!modoPostgres) {
     await executar(sql);
   }
 
-  const db = { prepare, exec, transacao };
-
-  // Uma transação usa um único cliente do início ao fim e sempre libera a conexão.
-  async function transacao(fn) {
+  // Uma transação usa um único cliente do início ao fim e libera a conexão.
+  transacao = async function (fn) {
     const cliente = await pool.connect();
     try {
       await cliente.query('BEGIN');
@@ -136,14 +156,11 @@ if (!modoPostgres) {
     } finally {
       cliente.release();
     }
-  }
-
-  module.exports = {
-    db,
-    raiz,
-    pastaStorage,
-    modoPostgres: true,
-    traduzirSql,
-    transacao
   };
+
+  db = { prepare, exec, transacao };
 }
+
+// Uma única exportação, fora de qualquer condicional, evita que um bundle
+// CJS (como o da Vercel) devolva um módulo vazio se algo falhar no meio.
+module.exports = { db, raiz, pastaStorage, modoPostgres, traduzirSql, transacao };
