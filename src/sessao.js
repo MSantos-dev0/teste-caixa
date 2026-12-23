@@ -12,7 +12,18 @@ async function criarSessao(usuarioId) {
     'INSERT INTO sessoes (token, usuario_id, csrf_token, expira_em) VALUES (?, ?, ?, ?)'
   ).run(token, usuarioId, csrf, expira);
 
+  // Limpeza separada e não bloqueante: não roda em cada consulta de sessão.
+  void limparSessoesExpiradas().catch(() => {});
+
   return { token, csrf };
+}
+
+// Remove somente sessões expiradas. Pode ser chamada no startup local ou por
+// uma rotina agendada; sessões válidas nunca são removidas.
+async function limparSessoesExpiradas() {
+  const resultado = await db.prepare('DELETE FROM sessoes WHERE expira_em < ?')
+    .run(new Date().toISOString());
+  return resultado.rowCount || 0;
 }
 
 function cookiesDaRequisicao(req) {
@@ -32,16 +43,15 @@ async function buscarSessao(req) {
   const token = cookies.acsid;
   if (!token) return null;
 
-  await db.prepare('DELETE FROM sessoes WHERE expira_em < ?').run(new Date().toISOString());
-
+  // A expiração é validada na consulta; a limpeza de expiradas não roda a cada requisição.
   const sessao = await db.prepare(`
     SELECT s.token, s.csrf_token, s.expira_em,
            u.id AS usuario_id, u.nome, u.login, u.perfil, u.ativo,
            u.trocar_senha_primeiro_acesso
       FROM sessoes s
       JOIN usuarios u ON u.id = s.usuario_id
-     WHERE s.token = ?
-  `).get(token);
+     WHERE s.token = ? AND s.expira_em > ?
+  `).get(token, new Date().toISOString());
 
   if (!sessao || !sessao.ativo) return null;
   return sessao;
@@ -62,6 +72,7 @@ module.exports = {
   criarSessao,
   buscarSessao,
   destruirSessao,
+  limparSessoesExpiradas,
   validarCsrf,
   cookiesDaRequisicao
 };

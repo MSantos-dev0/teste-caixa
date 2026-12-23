@@ -309,13 +309,6 @@ function novoPacotePage(sessao, numero, csrf, erro, etapa) {
 
 function pesquisarPage(sessao, termo, resultados) {
   const cartoes = resultados.map(pacote => {
-    const historico = (pacote.historico || []).map(h => `<tr>
-      <td>${esc(h.criado_em)}</td>
-      <td>${esc(ACOES[h.acao] || h.acao)}</td>
-      <td>${esc(h.usuario)}</td>
-      <td>${esc(h.detalhes || '')}</td>
-    </tr>`).join('');
-
     return `<section class="cartao cartao-resultado">
       <div class="resultado-topo">
         <h2>Pacote ${esc(pacote.numero)}</h2>
@@ -341,13 +334,7 @@ function pesquisarPage(sessao, termo, resultados) {
       <p class="obs-texto">${pacote.observacao_texto
         ? esc(pacote.observacao_texto) + ` <span class="ajuda">(${esc(pacote.observacao_situacao === 'resolvida' ? 'Resolvida' : 'Em aberto')})</span>`
         : 'Nenhuma observação registrada.'}</p>
-      <details class="historico-detalhes">
-        <summary>Ver histórico completo</summary>
-        <table>
-          <thead><tr><th>Data</th><th>O que aconteceu</th><th>Quem</th><th>Detalhes</th></tr></thead>
-          <tbody>${historico || '<tr><td colspan="4">Nenhuma alteração registrada.</td></tr>'}</tbody>
-        </table>
-      </details>
+      <a class="botao secundario" href="/admin/pacotes/${pacote.id}">Ver histórico completo</a>
       <a class="botao secundario" href="/admin/pacotes/${pacote.id}">Abrir detalhe completo</a>
     </section>`;
   }).join('');

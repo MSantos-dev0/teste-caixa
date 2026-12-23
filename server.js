@@ -443,24 +443,37 @@ async function lidar(req, res) {
       if (!sess) return;
 
       if (['administrador', 'dev'].includes(sess.perfil)) {
-        const contadores = {
-          abertos: await contar(`
-            SELECT COUNT(*) AS n
-              FROM pacotes p
-             WHERE p.estado = 'aberto' AND p.excluido = 0
-               AND EXISTS (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)
-          `),
-          aguardando: await contar("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'aguardando_fechamento' AND excluido = 0"),
-          fechados: await contar("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0"),
-          fechadosCaixa: await contar("SELECT COUNT(*) AS n FROM pacotes WHERE estado = 'fechado' AND excluido = 0 AND fechado_por IS NULL"),
-          semResponsavel: await contar(`
-            SELECT COUNT(*) AS n
-              FROM pacotes p
-             WHERE p.excluido = 0
-               AND NOT EXISTS (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)
-          `)
-        };
-        return json(res, 200, { perfil: 'administrador', contadores });
+        // Uma única varredura de pacotes calcula os cinco indicadores,
+        // preservando exatamente os filtros anteriores e funcionando em
+        // SQLite e PostgreSQL (sem exigir paralelismo do pool).
+        const linha = await db.prepare(`
+          SELECT
+            COALESCE(SUM(CASE WHEN p.estado = 'aberto'
+              AND EXISTS (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)
+              THEN 1 ELSE 0 END), 0) AS abertos,
+            COALESCE(SUM(CASE WHEN p.estado = 'aguardando_fechamento'
+              THEN 1 ELSE 0 END), 0) AS aguardando,
+            COALESCE(SUM(CASE WHEN p.estado = 'fechado'
+              THEN 1 ELSE 0 END), 0) AS fechados,
+            COALESCE(SUM(CASE WHEN p.estado = 'fechado' AND p.fechado_por IS NULL
+              THEN 1 ELSE 0 END), 0) AS fechados_caixa,
+            COALESCE(SUM(CASE WHEN NOT EXISTS
+              (SELECT 1 FROM atribuicoes a WHERE a.pacote_id = p.id AND a.ativo = 1)
+              THEN 1 ELSE 0 END), 0) AS sem_responsavel
+          FROM pacotes p
+          WHERE p.excluido = 0
+        `).get();
+
+        return json(res, 200, {
+          perfil: 'administrador',
+          contadores: {
+            abertos: Number(linha.abertos || 0),
+            aguardando: Number(linha.aguardando || 0),
+            fechados: Number(linha.fechados || 0),
+            fechadosCaixa: Number(linha.fechados_caixa || 0),
+            semResponsavel: Number(linha.sem_responsavel || 0)
+          }
+        });
       }
 
       return json(res, 200, {
@@ -657,15 +670,9 @@ async function lidar(req, res) {
       const sess = await apiExigirAdmin();
       if (!sess) return;
       const termo = String(url.searchParams.get('q') || '').trim();
-      const lista = await pacotesMod.pesquisarPacotes(termo);
-      const resultados = [];
-      for (const pacote of lista) {
-        resultados.push({
-          ...pacote,
-          historico: await pacotesMod.historicoDoPacote(pacote.id)
-        });
-      }
-      return json(res, 200, { termo, resultados });
+      // O histórico completo é carregado sob demanda em /api/pacotes/:id,
+      // quando o usuário abre "Ver histórico completo".
+      return json(res, 200, { termo, resultados: await pacotesMod.pesquisarPacotes(termo) });
     }
 
     if (caminho === '/api/config' && req.method === 'GET') {
@@ -952,15 +959,7 @@ async function lidar(req, res) {
     // ---------- Pesquisa de pacotes ----------
     if (caminho === '/admin/pesquisar' && req.method === 'GET') {
       const termo = String(url.searchParams.get('q') || '').trim();
-      const lista = await pacotesMod.pesquisarPacotes(termo);
-      const resultados = [];
-      for (const pacote of lista) {
-        resultados.push({
-          ...pacote,
-          historico: await pacotesMod.historicoDoPacote(pacote.id)
-        });
-      }
-      return enviar(res, 200, views.pesquisarPage(sess, termo, resultados));
+      return enviar(res, 200, views.pesquisarPage(sess, termo, await pacotesMod.pesquisarPacotes(termo)));
     }
 
     // ---------- Importação da planilha ----------
@@ -1555,6 +1554,13 @@ if (require.main === module) {
       if (naoCd > 0) console.log(`${naoCd} pacote(s) sem "CD" na Rota removido(s).`);
     } catch (erro) {
       console.error('[ERRO] Limpeza de pacotes não-CD:', erro.message);
+    }
+
+    try {
+      const sessoes = await sessaoMod.limparSessoesExpiradas();
+      if (sessoes > 0) console.log(`${sessoes} sessão(ões) expirada(s) removida(s).`);
+    } catch (erro) {
+      console.error('[ERRO] Limpeza de sessões:', erro.message);
     }
 
     const servidor = http.createServer(lidar);

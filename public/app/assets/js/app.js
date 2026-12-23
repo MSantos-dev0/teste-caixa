@@ -299,13 +299,6 @@ async function renderPesquisa() {
   const dados = await api(`/pesquisar?q=${encodeURIComponent(termo)}`);
 
   const cartoes = dados.resultados.map(p => {
-    const historico = p.historico.map(h => `<tr>
-      <td>${esc(h.criado_em)}</td>
-      <td>${esc(ACOES[h.acao] || h.acao)}</td>
-      <td>${esc(h.usuario)}</td>
-      <td>${esc(h.detalhes || '')}</td>
-    </tr>`).join('');
-
     return `<section class="cartao cartao-resultado">
       <div class="resultado-topo">
         <h2>Pacote ${esc(p.numero)}</h2>${seloEstado(p.estado)}
@@ -324,11 +317,11 @@ async function renderPesquisa() {
       </div>
       <h3>Observação</h3>
       <p class="obs-texto">${p.observacao_texto ? esc(p.observacao_texto) : 'Nenhuma observação registrada.'}</p>
-      <details class="historico-detalhes">
+      <details class="historico-detalhes" data-historico-id="${p.id}">
         <summary>Ver histórico completo</summary>
         <table>
           <thead><tr><th>Data</th><th>O que aconteceu</th><th>Quem</th><th>Detalhes</th></tr></thead>
-          <tbody>${historico || '<tr><td colspan="4">Nenhuma alteração registrada.</td></tr>'}</tbody>
+          <tbody></tbody>
         </table>
       </details>
       <a class="botao secundario" href="/app/pages/pacote.html?id=${p.id}">Abrir detalhe completo</a>
@@ -351,6 +344,29 @@ async function renderPesquisa() {
   document.getElementById('form-pesquisa').addEventListener('submit', evento => {
     evento.preventDefault();
     return irPara(`/app/pages/pesquisa.html?q=${encodeURIComponent(document.getElementById('termo').value.trim())}`);
+  });
+
+  // Histórico completo sob demanda: consulta apenas quando o usuário abre o detalhe.
+  document.querySelectorAll('[data-historico-id]').forEach(detalhe => {
+    detalhe.addEventListener('toggle', async () => {
+      if (!detalhe.open || detalhe.dataset.carregado) return;
+      detalhe.dataset.carregado = '1';
+      const corpo = detalhe.querySelector('tbody');
+      corpo.innerHTML = '<tr><td colspan="4">Carregando histórico...</td></tr>';
+      try {
+        const dadosHistorico = await api(`/pacotes/${detalhe.dataset.historicoId}`);
+        const linhas = (dadosHistorico.historico || []).map(h => `<tr>
+          <td>${esc(h.criado_em)}</td>
+          <td>${esc(ACOES[h.acao] || h.acao)}</td>
+          <td>${esc(h.usuario)}</td>
+          <td>${esc(h.detalhes || '')}</td>
+        </tr>`).join('');
+        corpo.innerHTML = linhas || '<tr><td colspan="4">Nenhuma alteração registrada.</td></tr>';
+      } catch (erro) {
+        detalhe.dataset.carregado = '';
+        corpo.innerHTML = `<tr><td colspan="4">${mensagem('erro', erro.message)}</td></tr>`;
+      }
+    });
   });
 }
 
