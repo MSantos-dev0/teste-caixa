@@ -95,7 +95,10 @@ if (semBancoNaNuvem) {
         if (ignorarConflito && !/ON CONFLICT/i.test(texto)) {
           texto += ' ON CONFLICT DO NOTHING';
         }
-        if (/^INSERT\b/i.test(texto) && !/RETURNING\b/i.test(texto) && !/ON CONFLICT/i.test(texto)) {
+        // sessoes tem token como chave primária e não possui coluna id.
+        const semColunaId = /^INSERT\s+INTO\s+sessoes\b/i.test(texto);
+        if (/^INSERT\b/i.test(texto) && !/RETURNING\b/i.test(texto) &&
+            !/ON CONFLICT/i.test(texto) && !semColunaId) {
           texto += ' RETURNING id';
         }
         const resposta = await executar(texto, params);
