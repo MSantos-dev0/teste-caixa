@@ -4,7 +4,7 @@ const path = require('node:path');
 
 const { db, pastaStorage } = require('./src/db');
 const armazenamento = require('./src/armazenamento');
-const { generateClientTokenFromReadWriteToken, parseStoreIdFromReadWriteToken } = require('@vercel/blob/client');
+const { generateClientTokenFromReadWriteToken } = require('@vercel/blob/client');
 const seg = require('./src/seguranca');
 const sessaoMod = require('./src/sessao');
 const pacotesMod = require('./src/pacotes');
@@ -688,6 +688,11 @@ async function lidar(req, res) {
         return json(res, 400, { erro: 'Armazenamento de arquivos não configurado.' });
       }
 
+      const storeId = String(process.env.BLOB_STORE_ID || '').trim();
+      if (!storeId) {
+        return json(res, 400, { erro: 'Identificador do armazenamento de arquivos não configurado.' });
+      }
+
       const dados = await formulario(req);
       if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
 
@@ -705,7 +710,6 @@ async function lidar(req, res) {
         maximumSizeInBytes: 20 * 1024 * 1024,
         validUntil: Date.now() + 60 * 60 * 1000
       });
-      const storeId = parseStoreIdFromReadWriteToken(process.env.BLOB_READ_WRITE_TOKEN);
 
       return json(res, 200, {
         clientToken,
