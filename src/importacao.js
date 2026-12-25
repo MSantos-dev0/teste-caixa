@@ -5,6 +5,7 @@ const pacotesMod = require('./pacotes');
 const armazenamento = require('./armazenamento');
 
 const MESES_RETENCAO = 5;
+const TAMANHO_LOTE = 250;
 const COLUNAS = {
   pacote: 'Pac',
   rota: 'Rota',
@@ -26,10 +27,29 @@ function valorParaCentos(texto) {
   return Number.isNaN(numero) ? 0 : Math.round(numero * 100);
 }
 
+// Horário local de São Paulo no mesmo formato TEXT usado pelo sistema.
+function agoraLocal() {
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour12: false
+  }).format(new Date()).replace('T', ' ');
+}
+
 async function registrar(usuarioId, pacoteId, acao, detalhes) {
   await db.prepare(
     'INSERT INTO historico (pacote_id, usuario_id, acao, detalhes) VALUES (?, ?, ?, ?)'
   ).run(pacoteId ?? null, usuarioId ?? null, acao, detalhes ?? null);
+}
+
+// Insere várias linhas em uma única viagem ao banco.
+async function inserirLote(tabela, colunas, linhas) {
+  if (!linhas.length) return null;
+  const marcadores = linhas.map(() => `(${colunas.map(() => '?').join(', ')})`).join(', ');
+  return db.prepare(
+    `INSERT INTO ${tabela} (${colunas.join(', ')}) VALUES ${marcadores}`
+  ).run(...linhas.flat());
 }
 
 function interpretarCsv(texto, delimitador) {
@@ -115,166 +135,252 @@ async function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
     throw new Error('Não encontrei as colunas Pac, Rota e NumPed no arquivo.');
   }
 
-  const info = await db.prepare(`
-    INSERT INTO importacoes
-      (tipo, nome_arquivo_original, caminho_arquivo, cabecalhos_json, usuario_id, situacao)
-    VALUES ('planilha_pacotes', ?, ?, ?, ?, 'processando')
-  `).run(nomeOriginal, caminhoArquivo, JSON.stringify(cabecalhos), usuarioId);
-
-  const importacaoId = Number(info.lastInsertRowid);
+  const agora = agoraLocal();
   const resumo = { inseridos: 0, atualizados: 0, ignorados: 0, erros: 0 };
+  let importacaoId = null;
 
-  await db.transacao(async () => {
-    for (let indice = 1; indice < linhas.length; indice++) {
-      const valores = linhas[indice];
-      const numeroLinha = indice + 1;
+  try {
+    await db.transacao(async () => {
+      const info = await db.prepare(`
+        INSERT INTO importacoes
+          (tipo, nome_arquivo_original, caminho_arquivo, cabecalhos_json, usuario_id, situacao)
+        VALUES ('planilha_pacotes', ?, ?, ?, ?, 'processando')
+      `).run(nomeOriginal, caminhoArquivo, JSON.stringify(cabecalhos), usuarioId);
+      importacaoId = Number(info.lastInsertRowid);
 
-      await db.prepare(`
-        INSERT INTO importacao_linhas (importacao_id, numero_linha, dados_json)
-        VALUES (?, ?, ?)
-      `).run(importacaoId, numeroLinha, JSON.stringify(valores));
-
-      const numero = String(valores[iPacote] ?? '').trim();
-      const rota = String(valores[iRota] ?? '').trim();
-      const relacoesTexto = String(valores[iRelacoes] ?? '').trim().replace(/\s/g, '');
-      const valorCents = valorParaCentos(iValor >= 0 ? valores[iValor] : '');
-      const acertIni = iAcertIni >= 0 ? String(valores[iAcertIni] ?? '').trim() : '';
-      const fechamCaixa = iFechamCaixa >= 0 ? String(valores[iFechamCaixa] ?? '').trim() : '';
-
-      if (!numero) {
-        await db.prepare(`
-          INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
-        `).run(importacaoId, numeroLinha, 'Pac vazio; linha ignorada.');
-        resumo.erros++;
-        continue;
+      // Referências carregadas uma única vez, em memória.
+      const mapaPacotes = new Map();
+      for (const p of await db.prepare('SELECT * FROM pacotes').all()) {
+        mapaPacotes.set(p.numero, p);
       }
+      const atribuicoesAtivas = new Set(
+        (await db.prepare('SELECT pacote_id FROM atribuicoes WHERE ativo = 1').all()).map(r => r.pacote_id)
+      );
+      const comObservacao = new Set(
+        (await db.prepare('SELECT DISTINCT pacote_id FROM observacoes').all()).map(r => r.pacote_id)
+      );
 
-      const relacoes = Number.parseInt(relacoesTexto, 10);
-      if (Number.isNaN(relacoes)) {
-        await db.prepare(`
-          INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
-        `).run(importacaoId, numeroLinha, `NumPed inválido: ${relacoesTexto}`);
-        resumo.erros++;
-        continue;
-      }
+      for (let inicio = 1; inicio < linhas.length; inicio += TAMANHO_LOTE) {
+        const fim = Math.min(inicio + TAMANHO_LOTE, linhas.length);
+        const linhasLote = [];
+        const errosLote = [];
+        const historicoLote = [];
+        const novosLote = [];
+        const updatesDados = [];
+        const updatesEstado = [];
+        const excluirPendentes = [];
+        const numerosVistosNoLote = new Set();
 
-      if (!pacotesMod.ehRotaCd(rota)) {
-        await db.prepare(`
-          INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
-        `).run(importacaoId, numeroLinha,
-          `Pacote ${numero} ignorado: a Rota "${rota}" não contém CD.`);
-        resumo.ignorados++;
-        continue;
-      }
+        for (let indice = inicio; indice < fim; indice++) {
+          const valores = linhas[indice];
+          const numeroLinha = indice + 1;
+          linhasLote.push([importacaoId, numeroLinha, JSON.stringify(valores)]);
 
-      const estadoImportado = temConteudo(fechamCaixa)
-        ? 'fechado'
-        : temConteudo(acertIni)
-          ? 'aguardando_fechamento'
-          : 'aberto';
+          const numero = String(valores[iPacote] ?? '').trim();
+          const rota = String(valores[iRota] ?? '').trim();
+          const relacoesTexto = String(valores[iRelacoes] ?? '').trim().replace(/\s/g, '');
+          const valorCents = valorParaCentos(iValor >= 0 ? valores[iValor] : '');
+          const acertIni = iAcertIni >= 0 ? String(valores[iAcertIni] ?? '').trim() : '';
+          const fechamCaixa = iFechamCaixa >= 0 ? String(valores[iFechamCaixa] ?? '').trim() : '';
 
-      let pacote = await db.prepare('SELECT * FROM pacotes WHERE numero = ?').get(numero);
-
-      if (!pacote) {
-        const inserido = await db.prepare(`
-          INSERT INTO pacotes (numero, cd, relacoes, valor_cents, estado, importacao_id, fechado_em)
-          VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN datetime('now', 'localtime') ELSE NULL END)
-        `).run(
-          numero, rota, relacoes, valorCents, estadoImportado, importacaoId,
-          estadoImportado === 'fechado' ? 1 : 0
-        );
-        const pacoteId = Number(inserido.lastInsertRowid);
-        await registrar(usuarioId, pacoteId, 'pacote_criado',
-          `Pacote ${numero} importado com CD ${rota}, ${relacoes} relações e valor ${(valorCents / 100).toFixed(2)}.`);
-        resumo.inseridos++;
-        pacote = await db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacoteId);
-      } else if (pacote.cd !== rota || pacote.relacoes !== relacoes || pacote.valor_cents !== valorCents) {
-        await db.prepare(`
-          UPDATE pacotes
-             SET cd = ?, relacoes = ?, valor_cents = ?, importacao_id = ?,
-                 atualizado_em = datetime('now', 'localtime')
-           WHERE id = ?
-        `).run(rota, relacoes, valorCents, importacaoId, pacote.id);
-        await registrar(usuarioId, pacote.id, 'pacote_atualizado_importacao',
-          `CD: ${pacote.cd} → ${rota}. Relações: ${pacote.relacoes} → ${relacoes}. Valor: ${(pacote.valor_cents / 100).toFixed(2)} → ${(valorCents / 100).toFixed(2)}.`);
-        resumo.atualizados++;
-        pacote = await db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacote.id);
-      } else {
-        resumo.ignorados++;
-      }
-
-      let motivoAutomatico = null;
-      if (relacoes === 0) motivoAutomatico = 'Automático: NumPed = 0';
-
-      let excluidoAgora = false;
-      if (motivoAutomatico) {
-        const atribuido = await db.prepare(
-          'SELECT 1 FROM atribuicoes WHERE pacote_id = ? AND ativo = 1'
-        ).get(pacote.id);
-        const observacao = await db.prepare(
-          'SELECT 1 FROM observacoes WHERE pacote_id = ? LIMIT 1'
-        ).get(pacote.id);
-        const temDadoManual = !!atribuido || !!observacao || pacote.estado !== 'aberto';
-
-        if (temDadoManual) {
-          await db.prepare(`
-            INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
-          `).run(importacaoId, numeroLinha,
-            `Pacote ${numero} não foi excluído automaticamente (${motivoAutomatico}) porque possui dados manuais.`);
-        } else {
-          const excluido = await pacotesMod.excluirPacotePermanentemente(
-            pacote.id, usuarioId, motivoAutomatico, false
-          );
-          if (excluido.ok) {
-            excluidoAgora = true;
-          } else {
-            await db.prepare(`
-              INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, ?, ?)
-            `).run(importacaoId, numeroLinha, `Falha ao excluir ${numero}: ${excluido.motivo}`);
+          if (!numero) {
+            errosLote.push([importacaoId, numeroLinha, 'Pac vazio; linha ignorada.']);
             resumo.erros++;
+            continue;
+          }
+
+          const relacoes = Number.parseInt(relacoesTexto, 10);
+          if (Number.isNaN(relacoes)) {
+            errosLote.push([importacaoId, numeroLinha, `NumPed inválido: ${relacoesTexto}`]);
+            resumo.erros++;
+            continue;
+          }
+
+          if (!ehRotaCd(rota)) {
+            errosLote.push([importacaoId, numeroLinha,
+              `Pacote ${numero} ignorado: a Rota "${rota}" não contém CD.`]);
+            resumo.ignorados++;
+            continue;
+          }
+
+          const estadoImportado = temConteudo(fechamCaixa)
+            ? 'fechado'
+            : temConteudo(acertIni)
+              ? 'aguardando_fechamento'
+              : 'aberto';
+
+          let pacote = mapaPacotes.get(numero);
+
+          if (!pacote) {
+            // Evita tentar inserir o mesmo número duas vezes no mesmo lote.
+            if (numerosVistosNoLote.has(numero)) {
+              resumo.ignorados++;
+              continue;
+            }
+            numerosVistosNoLote.add(numero);
+            pacote = {
+              numero, cd: rota, relacoes, valor_cents: valorCents,
+              estado: estadoImportado, importacao_id: importacaoId,
+              fechado_em: estadoImportado === 'fechado' ? agora : null,
+              fechado_por: null, id: null
+            };
+            novosLote.push(pacote);
+            mapaPacotes.set(numero, pacote);
+            historicoLote.push([pacote, usuarioId, 'pacote_criado',
+              `Pacote ${numero} importado com CD ${rota}, ${relacoes} relações e valor ${(valorCents / 100).toFixed(2)}.`]);
+            resumo.inseridos++;
+          } else if (pacote.cd !== rota || pacote.relacoes !== relacoes || pacote.valor_cents !== valorCents) {
+            const anterior = { cd: pacote.cd, relacoes: pacote.relacoes, valor_cents: pacote.valor_cents };
+            pacote.cd = rota;
+            pacote.relacoes = relacoes;
+            pacote.valor_cents = valorCents;
+            pacote.importacao_id = importacaoId;
+            updatesDados.push(pacote);
+            historicoLote.push([pacote, usuarioId, 'pacote_atualizado_importacao',
+              `CD: ${anterior.cd} → ${rota}. Relações: ${anterior.relacoes} → ${relacoes}. ` +
+              `Valor: ${(anterior.valor_cents / 100).toFixed(2)} → ${(valorCents / 100).toFixed(2)}.`]);
+            resumo.atualizados++;
+          } else {
+            resumo.ignorados++;
+          }
+
+          let excluidoAgora = false;
+          const motivoAutomatico = relacoes === 0 ? 'Automático: NumPed = 0' : null;
+          if (motivoAutomatico) {
+            const temDadoManual = atribuicoesAtivas.has(pacote.id) ||
+              comObservacao.has(pacote.id) || pacote.estado !== 'aberto';
+
+            if (temDadoManual) {
+              errosLote.push([importacaoId, numeroLinha,
+                `Pacote ${numero} não foi excluído automaticamente (${motivoAutomatico}) porque possui dados manuais.`]);
+            } else if (!excluirPendentes.includes(pacote)) {
+              excluirPendentes.push(pacote);
+              historicoLote.push([null, usuarioId, 'pacote_excluido',
+                `Pacote ${pacote.numero} (${pacote.cd}) excluído permanentemente. Motivo: ${motivoAutomatico}`]);
+              excluidoAgora = true;
+            }
+          }
+
+          if (!excluidoAgora && pacote.estado !== 'fechado') {
+            if (temConteudo(fechamCaixa)) {
+              pacote.estado = 'fechado';
+              pacote.fechado_em = agora;
+              pacote.fechado_por = null;
+              updatesEstado.push(pacote);
+              historicoLote.push([pacote, usuarioId, 'pacote_fechado_importacao',
+                'Pacote fechado automaticamente pela coluna Fecham caixa.']);
+            } else if (temConteudo(acertIni) && pacote.estado === 'aberto') {
+              pacote.estado = 'aguardando_fechamento';
+              updatesEstado.push(pacote);
+              historicoLote.push([pacote, usuarioId, 'passado_caixa_importacao',
+                'Pacote passado para o caixa automaticamente pela coluna Acert Ini.']);
+            }
           }
         }
-      }
 
-      if (!excluidoAgora && pacote.estado !== 'fechado') {
-        if (temConteudo(fechamCaixa)) {
-          await db.prepare(`
-            UPDATE pacotes
-               SET estado = 'fechado', fechado_em = datetime('now', 'localtime'),
-                   fechado_por = NULL, atualizado_em = datetime('now', 'localtime')
-             WHERE id = ?
-          `).run(pacote.id);
-          await registrar(usuarioId, pacote.id, 'pacote_fechado_importacao',
-            'Pacote fechado automaticamente pela coluna Fecham caixa.');
-          pacote = await db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacote.id);
-        } else if (temConteudo(acertIni) && pacote.estado === 'aberto') {
-          await db.prepare(`
-            UPDATE pacotes
-               SET estado = 'aguardando_fechamento', atualizado_em = datetime('now', 'localtime')
-             WHERE id = ?
-          `).run(pacote.id);
-          await registrar(usuarioId, pacote.id, 'passado_caixa_importacao',
-            'Pacote passado para o caixa automaticamente pela coluna Acert Ini.');
-          pacote = await db.prepare('SELECT * FROM pacotes WHERE id = ?').get(pacote.id);
+        // Aplica o lote: linhas brutas, pacotes novos, atualizações, exclusões, histórico e erros.
+        await inserirLote('importacao_linhas', ['importacao_id', 'numero_linha', 'dados_json'], linhasLote);
+
+        if (novosLote.length) {
+          const inseridos = await inserirLote('pacotes',
+            ['numero', 'cd', 'relacoes', 'valor_cents', 'estado', 'importacao_id', 'fechado_em'],
+            novosLote.map(p => [p.numero, p.cd, p.relacoes, p.valor_cents, p.estado, p.importacao_id, p.fechado_em]));
+          // PostgreSQL: RETURNING id devolve os IDs na ordem dos VALUES do lote.
+          // SQLite: lastInsertRowid após INSERT multi-valores é o ÚLTIMO id inserido.
+          if (inseridos && Array.isArray(inseridos.rows)) {
+            if (inseridos.rows.length !== novosLote.length) {
+              throw new Error(
+                `Retorno de IDs inesperado no lote: recebidos ${inseridos.rows.length}, ` +
+                `esperados ${novosLote.length}.`
+              );
+            }
+            novosLote.forEach((p, i) => { p.id = inseridos.rows[i] && inseridos.rows[i].id; });
+          } else if (inseridos && inseridos.lastInsertRowid !== undefined) {
+            const primeiro = Number(inseridos.lastInsertRowid) - novosLote.length + 1;
+            novosLote.forEach((p, i) => { p.id = primeiro + i; });
+          } else {
+            throw new Error('O banco não retornou os IDs dos pacotes inseridos no lote.');
+          }
+          if (novosLote.some(p => !p.id)) {
+            throw new Error('Não foi possível obter os IDs dos pacotes inseridos no lote.');
+          }
         }
+
+        for (const p of updatesDados) {
+          await db.prepare(`
+            UPDATE pacotes
+               SET cd = ?, relacoes = ?, valor_cents = ?, importacao_id = ?,
+                   atualizado_em = ?
+             WHERE id = ?
+          `).run(p.cd, p.relacoes, p.valor_cents, p.importacao_id, agora, p.id);
+        }
+
+        const excluirIds = [...new Set(excluirPendentes.map(p => p.id))];
+        if (excluirIds.length) {
+          const marcas = excluirIds.map(() => '?').join(',');
+          for (const tabela of ['historico', 'observacoes', 'atribuicoes', 'ocorrencias']) {
+            await db.prepare(`DELETE FROM ${tabela} WHERE pacote_id IN (${marcas})`).run(...excluirIds);
+          }
+          await db.prepare(`DELETE FROM pacotes WHERE id IN (${marcas})`).run(...excluirIds);
+          for (const p of excluirPendentes) mapaPacotes.delete(p.numero);
+        }
+
+        for (const p of updatesEstado) {
+          if (p.estado === 'fechado') {
+            await db.prepare(`
+              UPDATE pacotes
+                 SET estado = 'fechado', fechado_em = ?, fechado_por = NULL, atualizado_em = ?
+               WHERE id = ?
+            `).run(agora, agora, p.id);
+          } else {
+            await db.prepare(`
+              UPDATE pacotes SET estado = ?, atualizado_em = ? WHERE id = ?
+            `).run(p.estado, agora, p.id);
+          }
+        }
+
+        // Histórico: remove referências a pacotes excluídos neste lote (o registro global permanece).
+        const excluidosNoLote = new Set(excluirIds);
+        const historicoFinal = historicoLote
+          .filter(h => !h[0] || !excluidosNoLote.has(h[0].id))
+          .map(h => [h[0] ? h[0].id : null, h[1], h[2], h[3]]);
+        await inserirLote('historico', ['pacote_id', 'usuario_id', 'acao', 'detalhes'], historicoFinal);
+        await inserirLote('importacao_erros', ['importacao_id', 'linha', 'mensagem'], errosLote);
       }
+
+      const situacao = resumo.erros > 0 ? 'com_erros' : 'concluido';
+      await db.prepare(`
+        UPDATE importacoes
+           SET situacao = ?, inseridos = ?, atualizados = ?, ignorados = ?, erros = ?,
+               finalizado_em = ?
+         WHERE id = ?
+      `).run(situacao, resumo.inseridos, resumo.atualizados,
+        resumo.ignorados, resumo.erros, agora, importacaoId);
+
+      await registrar(usuarioId, null, 'importacao_realizada',
+        `Arquivo ${nomeOriginal}: ${resumo.inseridos} inseridos, ${resumo.atualizados} atualizados, ` +
+        `${resumo.ignorados} inalterados, ${resumo.erros} erros.`);
+    });
+
+    return { importacaoId, ...resumo };
+  } catch (erro) {
+    // A transação principal foi desfeita, então o ID anterior não existe mais.
+    // Registra a falha em um novo registro, sem deixar 'processando' órfão.
+    try {
+      await db.transacao(async () => {
+        const info = await db.prepare(`
+          INSERT INTO importacoes
+            (tipo, nome_arquivo_original, caminho_arquivo, cabecalhos_json, usuario_id, situacao, finalizado_em)
+          VALUES ('planilha_pacotes', ?, ?, ?, ?, 'falhou', ?)
+        `).run(nomeOriginal, caminhoArquivo, JSON.stringify(cabecalhos), usuarioId, agoraLocal());
+        await db.prepare('INSERT INTO importacao_erros (importacao_id, linha, mensagem) VALUES (?, NULL, ?)')
+          .run(Number(info.lastInsertRowid), `Falha na importação: ${erro.message}`);
+      });
+    } catch (registroErro) {
+      // Não mascara o erro original da importação.
     }
-
-    const situacao = resumo.erros > 0 ? 'com_erros' : 'concluido';
-    await db.prepare(`
-      UPDATE importacoes
-         SET situacao = ?, inseridos = ?, atualizados = ?, ignorados = ?, erros = ?,
-             finalizado_em = datetime('now', 'localtime')
-       WHERE id = ?
-    `).run(situacao, resumo.inseridos, resumo.atualizados,
-      resumo.ignorados, resumo.erros, importacaoId);
-
-    await registrar(usuarioId, null, 'importacao_realizada',
-      `Arquivo ${nomeOriginal}: ${resumo.inseridos} inseridos, ${resumo.atualizados} atualizados, ` +
-      `${resumo.ignorados} inalterados, ${resumo.erros} erros.`);
-  });
-
-  return { importacaoId, ...resumo };
+    throw erro;
+  }
 }
 
 async function limparAntigos() {

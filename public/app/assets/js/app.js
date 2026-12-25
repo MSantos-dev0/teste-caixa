@@ -1,5 +1,5 @@
 // Frontend em JavaScript puro. Cada página chama a API e monta a interface.
-import { sessao, api, post, login, trocarSenha, enviarArquivo } from './api.js';
+import { sessao, api, post, postForm, login, trocarSenha, enviarArquivo } from './api.js';
 import {
   esc, mensagem, seloEstado, campoInfo, layout,
   paginaErro, confirmar, irPara, saudacao, aplicarEfeitos
@@ -398,22 +398,55 @@ async function renderImportar() {
   const aviso = valorDaUrl('aviso');
   if (aviso) document.getElementById('mensagem-importar').innerHTML = mensagem('ok', aviso);
 
+  const caixaMensagem = document.getElementById('mensagem-importar');
+  const botao = document.querySelector('#form-importar button[type="submit"]');
+
+  function etapa(texto) {
+    caixaMensagem.innerHTML = `<div class="aviso aviso-ok" role="status">${esc(texto)}</div>`;
+  }
+
+  // Evita requisições indefinidamente penduradas.
+  async function fetchComTimeout(url, opcoes, milissegundos, rotulo) {
+    const controlador = new AbortController();
+    const temporizador = window.setTimeout(() => controlador.abort(), milissegundos);
+    try {
+      return await fetch(url, { credentials: 'same-origin', ...opcoes, signal: controlador.signal });
+    } catch (erro) {
+      if (erro.name === 'AbortError') throw new Error(`${rotulo} demorou demais. Tente novamente.`);
+      throw erro;
+    } finally {
+      window.clearTimeout(temporizador);
+    }
+  }
+
+  async function postComTimeout(caminho, dados, milissegundos, rotulo) {
+    const resposta = await fetchComTimeout('/api' + caminho, postForm(dados), milissegundos, rotulo);
+    let conteudo = {};
+    try { conteudo = await resposta.json(); } catch (erro) { conteudo = {}; }
+    if (!resposta.ok) throw new Error(conteudo.erro || 'Não foi possível concluir a operação.');
+    return conteudo;
+  }
+
   document.getElementById('form-importar').addEventListener('submit', async evento => {
     evento.preventDefault();
     const arquivo = document.getElementById('arquivo').files[0];
     if (!arquivo) return;
 
-    const botao = evento.target.querySelector('button[type="submit"]');
     botao.disabled = true;
+    etapa('Preparando importação...');
 
     try {
       let resultado;
 
       if (config.blob) {
         // Na nuvem, o arquivo vai direto do navegador para o Vercel Blob.
-        const info = await post('/blob-token', { nome: arquivo.name, csrf: CSRF });
+        etapa('Solicitando permissão de envio...');
+        const info = await postComTimeout('/blob-token',
+          { nome: arquivo.name, csrf: CSRF }, 60000, 'A solicitação de envio');
+
+        etapa('Enviando arquivo para o armazenamento...');
         const destino = `${info.apiUrl}/?pathname=${encodeURIComponent(info.pathname)}`;
-        const resposta = await fetch(destino, {
+        const resposta = await fetchComTimeout(destino, {
           method: 'PUT',
           headers: {
             authorization: `Bearer ${info.clientToken}`,
@@ -424,23 +457,33 @@ async function renderImportar() {
             'content-type': 'text/csv'
           },
           body: arquivo
-        });
+        }, 120000, 'O envio do arquivo');
         if (!resposta.ok) throw new Error('Não foi possível enviar o arquivo para o armazenamento.');
         const enviado = await resposta.json();
-        resultado = await post('/importar-url', { url: enviado.url, nome: arquivo.name, csrf: CSRF });
+
+        etapa('Processando planilha. Aguarde alguns instantes...');
+        resultado = await postComTimeout('/importar-url',
+          { url: enviado.url, nome: arquivo.name, csrf: CSRF }, 240000, 'O processamento da planilha');
       } else {
+        etapa('Enviando e processando planilha...');
         const dados = new FormData();
         dados.append('csrf', CSRF);
         dados.append('arquivo', arquivo);
-        resultado = await enviarArquivo(dados);
+        const resposta = await fetchComTimeout('/api/importar', { method: 'POST', body: dados },
+          240000, 'A importação');
+        let conteudo = {};
+        try { conteudo = await resposta.json(); } catch (erro) { conteudo = {}; }
+        if (!resposta.ok) throw new Error(conteudo.erro || 'Não foi possível concluir a operação.');
+        resultado = conteudo;
       }
 
+      etapa('Importação concluída. Abrindo resumo...');
       const texto = `${resultado.inseridos} inseridos, ${resultado.atualizados} atualizados, ` +
         `${resultado.ignorados} inalterados, ${resultado.erros} erros. ` +
         `${resultado.removidos} arquivo(s) antigo(s) limpo(s).`;
       return irPara(`/app/pages/importar.html?aviso=${encodeURIComponent(texto)}`);
     } catch (erro) {
-      document.getElementById('mensagem-importar').innerHTML = mensagem('erro', erro.message);
+      caixaMensagem.innerHTML = mensagem('erro', erro.message);
       botao.disabled = false;
     }
   });
