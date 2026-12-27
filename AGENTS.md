@@ -37,7 +37,8 @@ O novo sistema é independente da planilha antiga de controle. O GitHub Pages se
 ├── api/
 │   └── index.js           # Ponto de entrada das Vercel Functions
 ├── migrations/
-│   └── 001_schema.sql     # Schema PostgreSQL equivalente ao SQLite
+│   ├── 001_schema.sql     # Schema PostgreSQL equivalente ao SQLite
+│   └── 002_retornos_sam.sql # Migration incremental (não executada em banco real)
 ├── scripts/
 │   └── migrar-para-neon.js # Migração SQLite -> Neon (somente explícita)
 ├── vercel.json            # Rewrites e duração da função
@@ -59,7 +60,8 @@ O novo sistema é independente da planilha antiga de controle. O GitHub Pages se
 │   ├── views.js           # Todas as páginas HTML (funções que retornam strings)
 │   ├── pacotes.js         # Consultas e regras de pacotes, atribuição e exclusão
 │   ├── observacoes.js     # Regras de observação, passagem, devolução e fechamento
-│   ├── importacao.js      # Leitura de CSV, regras automáticas e limpeza dos 5 meses
+│   ├── importacao.js      # Leitura de CSV, regras automáticas e substituição completa da base
+│   ├── sam.js             # Consulta e registro do retorno do SAM
 │   ├── usuarios.js        # Apagamento de usuários preservando vínculos
 │   ├── seed.js            # Cria contas iniciais e gera senhas locais
 │   └── static/
@@ -100,7 +102,7 @@ Não existe suíte de testes automatizada versionada. Os testes feitos até agor
 - criação, designação e pesquisa de pacotes;
 - observação do acertador e botão "Passado para o caixa";
 - devolução, fechamento e exclusão;
-- importação de CSV e limpeza após 5 meses.
+- importação de CSV com substituição completa da base e aba Retorno do SAM.
 
 Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudança concluída. Conferir também o visual no navegador quando a alteração mexer na interface.
 
@@ -139,6 +141,8 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 - Pacotes sem responsável ficam **fora da listagem normal** e **não têm aba de filtro**, mas continuam no banco, na contagem **Sem responsável** do painel e na Pesquisa.
 - **Somente o perfil DEV** cria/apaga usuários, cria/edita pacotes e designa/troca responsáveis. Administradores apenas consultam, inclusive a tela de Acertadores; podem importar planilha.
 - A importação aceita somente **CSV** por enquanto.
+- **Cada planilha importada substitui integralmente a base operacional anterior**, em uma única transação: pacotes ausentes são excluídos junto com histórico, atribuições, observações, ocorrências e retornos do SAM; importações, linhas brutas, erros e todo o histórico anterior (inclusive registros globais) são apagados. Pacotes presentes mantêm atribuições, observações e retorno do SAM. Usuários, senhas, permissões e sessões são preservados. Não existe mais limpeza automática após 5 meses.
+- **Retorno do SAM:** aba exclusiva de **administrador e DEV** (acertador recebe 403 no backend), com pesquisa de pacote e registro/edição de data (`DD/MM/YYYY`) e horário (`HH:MM`), sem duplicidade e sem alterar estado/fechamento/atribuições.
 - NetTerm **não tem integração automática**. Não fazer consultas em massa de números de pacote.
 - Transflow é alimentado por exportação manual de CSV; ocorrências completas ainda não foram implementadas.
 - Respeitar LGPD: armazenar o mínimo necessário e não expor dados corporativos sem autorização da TI.
@@ -159,8 +163,9 @@ Ao alterar uma regra, refazer um teste equivalente antes de considerar a mudanç
 - Botão **"Passado para o caixa"**: sem observação passa direto; com observação pergunta se a pendência foi resolvida e barra se a resposta for "não".
 - Devolução para Aberto só pelo administrador, com motivo; fechamento manual; pacote fechado não volta.
 - Exclusão permanente sem campo de motivo, apenas confirmação.
-- Importação de CSV: colunas `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`; cópia bruta integral das linhas salva no banco.
-- Arquivos e cópias brutas apagados após 5 meses; pacotes permanecem.
+- Importação de CSV: colunas `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`; cópia bruta integral das linhas da planilha atual salva no banco.
+- Substituição completa da base a cada importação: somente os pacotes da planilha mais recente permanecem, com seus dados operacionais; históricos e importações anteriores são removidos atomicamente.
+- Aba **Retorno do SAM** (administrador e DEV): pesquisa de pacote, registro e correção de data/horário do retorno do SAM.
 - Tela de **Acertadores** com nomes clicáveis; cada acertador mostra todos os seus pacotes (inclusive fechados) e totais de pacotes, relações e valor. Sem símbolo de atenção por observação.
 - Edição de pacotes e designação de responsáveis exclusivas do DEV, com verificação no servidor.
 - Apagamento de usuários pelo DEV, preservando vínculos com usuário técnico interno.
@@ -182,8 +187,9 @@ Local: `storage/aplicacao.db` (SQLite). Nuvem: Neon PostgreSQL, definido por `DA
 | `importacao_linhas` | cópia bruta de cada linha do CSV |
 | `importacao_erros` | avisos e falhas da importação |
 | `ocorrencias` | reservada para o Transflow (ainda não usada) |
+| `retornos_sam` | data e horário de retorno do SAM por pacote (FK `ON DELETE CASCADE`) |
 
-`src/db-sqlite.js` cria tabelas e colunas faltantes em bancos antigos; `migrations/001_schema.sql` é o equivalente PostgreSQL. `src/db.js` escolhe o modo e traduz o SQL SQLite para PostgreSQL (datas em TEXT, `?` para `$1`, `INSERT OR IGNORE` para `ON CONFLICT DO NOTHING`). Antes de mexer no esquema, conferir os três arquivos.
+`src/db-sqlite.js` cria tabelas e colunas faltantes em bancos antigos; `migrations/001_schema.sql` é o equivalente PostgreSQL e `migrations/002_retornos_sam.sql` é a migration incremental para bancos já existentes (não executada em banco real sem autorização). `src/db.js` escolhe o modo e traduz o SQL SQLite para PostgreSQL (datas em TEXT, `?` para `$1`, `INSERT OR IGNORE` para `ON CONFLICT DO NOTHING`). Antes de mexer no esquema, conferir esses arquivos.
 
 ## 10. Integrações
 

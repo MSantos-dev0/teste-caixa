@@ -5,8 +5,8 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 ## Estado atual
 
 - **Etapa:** arquitetura de nuvem na branch **`vercel-neon`** (Vercel Functions + Neon PostgreSQL + Vercel Blob). O nome do site é **Caixa Log**. A aplicação local com SQLite continua funcionando normalmente.
-- **Situação do Git:** branch `vercel-neon`, último commit `9864f42`; alterações da Etapa 2 ainda não commitadas. Tag `antes-migracao-web-pura` marca o estado anterior. **Sem push.**
-- **Banco na nuvem:** não migrado. `DATABASE_URL` e `BLOB_READ_WRITE_TOKEN` configurados no painel da Vercel; não disponíveis neste computador. Nenhum segredo foi colado no chat.
+- **Situação do Git:** branch `vercel-neon`; novas regras de substituição completa e Retorno do SAM preparadas para publicação. Tag `antes-migracao-web-pura` marca o estado anterior.
+- **Banco na nuvem:** dados migrados para a branch `preview` do Neon e aprovados por `verificar-migracao.js --deep` (0 divergências em 86.366 registros). `DATABASE_URL` e `BLOB_READ_WRITE_TOKEN` configurados no painel da Vercel; nenhum segredo colado no chat. `migrations/002_retornos_sam.sql` aplicada e verificada no Neon Preview. Branch de segurança `seguranca-pre-sam-20261227` e branch de teste `teste-substituicao-20261227` criadas a partir do Preview.
 - **Servidor:** inicia com `npm start` em `http://localhost:3000`. O servidor pode parar de forma inesperada no Windows; confirmar com uma requisição antes de continuar.
 - **Banco local (snapshot recente):** 1.867 pacotes (1.865 abertos, 1 aguardando, 1 fechado), 18 usuários, 14 importações e 14.317 registros no histórico. Os números mudam com o uso.
 
@@ -23,7 +23,7 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - Botão "Passado para o caixa" com pergunta de resolução quando há observação; bloqueia se a resposta for "não".
 - Devolução para Aberto com motivo e fechamento manual pelo administrador.
 - Exclusão permanente, sem campo de motivo, apenas confirmação.
-- Importação de CSV com as colunas `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`, cópia bruta integral salva e limpeza automática após 5 meses.
+- Importação de CSV com as colunas `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`; **cada planilha substitui integralmente a base operacional anterior** em uma única transação, sem limpeza por 5 meses.
 - Tema escuro com menu lateral e interface responsiva.
 - Página estática no GitHub Pages com a apresentação do projeto.
 - Frontend em HTML/CSS/JavaScript puro em `/app/`, usando a API em `/api`.
@@ -40,6 +40,8 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - Consultas adaptadas para `async/await`; transações usam um único cliente PostgreSQL do início ao fim e liberam a conexão.
 - Upload de CSV na nuvem vai direto do navegador para o Vercel Blob (evita o limite de 4,5 MB da Vercel); leitura de blob privado é autenticada.
 - Testes locais com SQLite (4 scripts temporários) passaram após a adaptação; teste do adaptador PostgreSQL com banco falso também passou.
+- Importação em lotes de 250 linhas com referências em memória (redução de até 135× nas consultas), feedback por etapa e timeouts no frontend, e registrar falhas com `situacao = 'falhou'`.
+- **Aba Retorno do SAM** (administrador e DEV; acertador 403): pesquisa de pacote e registro/edição de data (`DD/MM/YYYY`) e horário (`HH:MM`) em `retornos_sam`, sem duplicidade e sem alterar estado/atribuições.
 
 ### Parcialmente implementado
 
@@ -48,8 +50,8 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - Integração com NetTerm: nenhuma. Não há API nem consulta automática.
 - Não existe suíte de testes versionada no repositório; testes até agora foram scripts temporários fora dele.
 - `docs/README.md` ainda começa com "primeiro corte" e tem uma seção "Próximas partes" desatualizada. `AGENTS.md` e `PROGRESSO.md` são a referência confiável.
-- Conexão real com Neon e execução na Vercel ainda não foram testadas; dependem das variáveis configuradas no painel e/ou deploy de preview autorizado.
-- Limpeza de importações antigas na nuvem acontece após cada importação; não há rotina automática separada na Vercel.
+- Testes em PostgreSQL real (servidor descartável) ainda não executados: não há PostgreSQL local; validação feita por auditoria estática do SQL traduzido.
+- A tabela `retornos_sam` foi declarada em `migrations/001_schema.sql`, `migrations/002_retornos_sam.sql` e `src/db-sqlite.js`, mas **ainda não foi criada no Neon Preview** (migração não executada).
 
 ### Ainda não desenvolvido / pendente
 
@@ -66,7 +68,11 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 | ver `git log` | Migração para HTML/CSS/JS puro, nome Caixa Log, novas colunas da planilha, perfil DEV, apagamento de usuários, tela de Acertadores e efeitos visuais. |
 | ver `git log` | Limpeza dos pacotes sem CD, ocultação dos sem responsável na listagem, tela por acertador com totais, remoção do ⚠ e permissões de edição/designação exclusivas do DEV. |
 | `9864f42` | Etapa 1 da nuvem: branch `vercel-neon`, dependências `pg` e `@vercel/blob@2.4.0`, handler da Vercel, `vercel.json`, `.env.example`, abstração de armazenamento de CSVs, schema PostgreSQL e script de migração protegido. |
-| em andamento | Etapa 2: adaptador PostgreSQL em `src/db.js`, SQLite isolado em `src/db-sqlite.js`, consultas `async/await`, transações com `db.transacao`, upload direto para o Blob e testes locais. |
+| `5f0027a` | Importação em lotes de 250 linhas, registro transacional de importações/falhas, associação de IDs de `RETURNING id` por ordem e feedback/timeout no frontend. |
+| `42df8e0` | Correção de `/api/blob-token` (`storeId` via `BLOB_STORE_ID`). |
+| `44af70c` | Otimizações P0: histórico sob demanda na pesquisa, painel em uma única consulta e validação de expiração sem DELETE por requisição. |
+| `fa30b46`, `9864f42` | Camada PostgreSQL/Neon, isolamento SQLite, migração protegida e publicação do Preview. |
+| em andamento | **Substituição completa da base por planilha** (sem retenção de 5 meses), exclusão de históricos/importações anteriores e nova aba **Retorno do SAM** com tabela `retornos_sam`. |
 | `fd91147` | Corrigiu a primeira observação do acertador, removeu o campo de motivo da exclusão e escondeu o histórico até o clique. |
 | `de9bca3` | Tornou a exclusão permanente, inclusive para exclusões automáticas da importação. |
 | `0c80744` | Moveu observação e histórico para a tela de Pesquisa e ampliou os dados na tela de designação. |
@@ -88,6 +94,7 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 - Aba de filtro **Sem responsável** removida da tela de Pacotes; pacotes continuam no banco, na contagem do painel e na Pesquisa.
 - Textos do painel ajustados para "Abertos do Acerto" e "Aguardando fechamento no caixa".
 - As 174 exclusões lógicas antigas do arquivo de exemplo foram convertidas em exclusões permanentes.
+- Substituição completa e Retorno do SAM validados em **PostgreSQL real descartável** (porta isolada, sem tocar no Neon): `002_retornos_sam.sql` idempotente, FK `ON DELETE CASCADE`, permissões 200/403 por perfil, substituição 400 → 250 preservando mantidos e apagando removidos, rollback em falha simulada, rejeição de planilhas inválidas e importação de 3.000 linhas em 412 ms (58 consultas). Ambiente descartável encerrado ao final.
 
 ## Problemas encontrados e soluções
 
@@ -103,14 +110,12 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 
 ## Próximas tarefas
 
-1. Testar a conexão real com o Neon e a execução na Vercel (preview), sem migrar dados.
-2. Confirmar no painel da Vercel que `DATABASE_URL` é a string poolada (`-pooler`) e que o store do Blob é privado; não pedir para colar segredos no chat.
-3. Migrar os dados somente após autorização explícita, com `EXECUTAR_MIGRACAO=1` e `DIRECT_URL`.
-4. Confirmar se a planilha Excel (`.xlsx`) será enviada e, se sim, adicionar esse formato mantendo as regras de `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`.
-5. Definir com a TI hospedagem, HTTPS, backup e retenção antes de pensar em produção.
-6. Criar uma suíte de testes versionada, pelo menos para login/permissões, importação e regras de pacote.
-7. Realizar testes com acertadores reais do setor e ajustar textos/fluxos conforme o retorno.
-8. Revisar se o usuário técnico interno deve continuar oculto ou virar um perfil visível apenas para auditoria.
+1. Validar a substituição completa na branch de teste `teste-substituicao-20261227` com CSV sintético identificado, somente após autorização (validação em PostgreSQL real descartável já concluída com todos os testes aprovados).
+2. Confirmar se a planilha Excel (`.xlsx`) será enviada e, se sim, adicionar esse formato mantendo as regras de `Pac`, `Rota`, `NumPed`, `Valor`, `Acert Ini` e `Fecham caixa`.
+3. Definir com a TI hospedagem, HTTPS, backup e retenção antes de pensar em produção.
+4. Criar uma suíte de testes versionada, pelo menos para login/permissões, importação e regras de pacote.
+5. Realizar testes com acertadores reais do setor e ajustar textos/fluxos conforme o retorno.
+6. Revisar se o usuário técnico interno deve continuar oculto ou virar um perfil visível apenas para auditoria.
 
 ## Decisões técnicas
 
@@ -121,7 +126,8 @@ Este arquivo acompanha o estado do projeto. A fonte da verdade é o **código**.
 | Permissões por perfil, não por usuário | DEV tem acesso total; administrador tem os demais recursos; acertador vê só seus pacotes. |
 | Exclusão permanente | Pedido explícito do usuário; substituiu a exclusão lógica anterior. |
 | Registro global da exclusão no histórico | Mantém auditoria mesmo depois de apagar o pacote e seu histórico. |
-| Retenção de 5 meses para arquivo e linhas brutas | Pedido do usuário; os pacotes permanecem no sistema. |
+| Substituição completa da base pela planilha mais recente | Pedido do usuário: a planilha nova é a única base operacional; remove pacotes ausentes, históricos globais e importações anteriores em uma transação atômica, preservando usuários/sessões e dados dos pacotes mantidos. |
+| Retorno do SAM em tabela própria (`retornos_sam`) | Um registro por pacote com `ON DELETE CASCADE`, acesso restrito a administrador e DEV, sem alterar estado/fechamento/atribuições. |
 | "CD" como palavra na Rota | Regra encontrada nos dados reais do CSV de exemplo. |
 | Histórico só após clique | Evita poluir as telas de pesquisa e do acertador. |
 | GitHub como histórico permanente | Usuário solicitou; push somente mediante autorização. |

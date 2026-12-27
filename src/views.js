@@ -356,7 +356,7 @@ function pesquisarPage(sessao, termo, resultados) {
 function importarPage(sessao, csrf, aviso, erro) {
   return layout('Importar planilha', sessao, `
     <h1>Importar planilha</h1>
-    <p class="subtitulo">Envie o CSV exportado pelo sistema. O arquivo e uma cópia completa das linhas ficam salvos por 5 meses.</p>
+    <p class="subtitulo">Envie o CSV exportado pelo sistema. Cada planilha importada substitui a base operacional anterior.</p>
     ${mensagem('ok', aviso)}
     ${mensagem('erro', erro)}
     <section class="cartao cartao-azul">
@@ -366,7 +366,7 @@ function importarPage(sessao, csrf, aviso, erro) {
         <li>Pacotes repetidos são <strong>atualizados</strong>, sem apagar responsável, observação nem histórico.</li>
         <li><strong>NumPed = 0</strong> entra como excluído automaticamente.</li>
         <li>Rotas que não contêm "CD" <strong>não são importadas</strong>.</li>
-        <li>Depois de <strong>5 meses</strong>, o arquivo e a cópia bruta são apagados. Os pacotes e o histórico permanecem.</li>
+        <li>A planilha atual <strong>substitui a anterior</strong>: pacotes ausentes, históricos e importações antigas são removidos.</li>
       </ul>
     </section>
     <section class="cartao cartao-amarelo">

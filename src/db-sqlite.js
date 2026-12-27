@@ -129,6 +129,14 @@ CREATE TABLE IF NOT EXISTS ocorrencias (
   UNIQUE (identificador_origem, importacao_id)
 );
 
+CREATE TABLE IF NOT EXISTS retornos_sam (
+  pacote_id INTEGER PRIMARY KEY REFERENCES pacotes(id) ON DELETE CASCADE,
+  data_retorno TEXT NOT NULL,
+  hora_retorno TEXT NOT NULL,
+  criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  atualizado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_atribuicao_ativa ON atribuicoes(pacote_id) WHERE ativo = 1;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_observacao_aberta ON observacoes(pacote_id) WHERE situacao = 'em_aberto';
 CREATE INDEX IF NOT EXISTS idx_pacote_estado ON pacotes(estado);

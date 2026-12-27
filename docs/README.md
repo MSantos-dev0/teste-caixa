@@ -134,13 +134,14 @@ Ela usa `fetch` com credenciais para a API em `/api`. O servidor continua respon
 - Exclusão **permanente** de pacote pelo **DEV**, sem campo de motivo: aparece apenas uma confirmação perguntando se tem certeza. O pacote, os dados ligados a ele e o histórico daquele pacote são apagados. Não existe restauração; fica apenas um registro global da exclusão para auditoria.
 - Importação de arquivos **CSV** exportados pelo sistema. Por enquanto, somente CSV; Excel pode ser acrescentado depois.
 - Da planilha, usamos **Pac**, **Rota** (nome do CD), **NumPed** (relações), **Valor**, **Acert Ini** e **Fecham caixa**. As colunas completas são salvas em cópia bruta para uso futuro.
-- Pacote repetido é **atualizado** (CD e relações), sem mexer em responsável, observação, estado nem histórico.
+- Pacote repetido é **atualizado** (CD e relações), preservando responsável, observação, estado, histórico e retorno do SAM.
 - **NumPed = 0** é apagado permanentemente. Rotas sem "CD" **não são importadas**; os pacotes antigos sem "CD" foram removidos do banco.
 - **Acert Ini** preenchido passa o pacote para **Aguardando fechamento no caixa**; **Fecham caixa** preenchido fecha o pacote na seção **Fechados no caixa**.
 - Pacotes **sem responsável ficam fora da listagem normal** e não têm mais aba de filtro, mas continuam na contagem **Sem responsável** do painel e aparecem na **Pesquisa**. Ao receber um acertador, passam a aparecer na listagem.
 - **Abertos no Acerto** só conta pacotes designados a um acertador.
 - Tela de **Acertadores** com nomes clicáveis e resumo de cada um: total de pacotes, total de relações e valor total. Inclui pacotes fechados. Não há símbolo de atenção por observação.
-- Cada arquivo fica salvo em `storage/importacoes/`. Após **5 meses**, o arquivo e a cópia bruta são apagados automaticamente (na inicialização e a cada importação). Os pacotes e o histórico permanecem.
+- **Cada planilha importada substitui integralmente a base operacional anterior**, em uma única transação: pacotes que não aparecem na nova planilha são apagados permanentemente junto com histórico, atribuições, observações, ocorrências e retorno do SAM. Importações, linhas brutas, erros e todo o histórico anterior (inclusive registros globais) também são removidos, permanecendo somente os dados da planilha atual. Usuários, senhas, permissões e sessões são preservados. Não há mais exclusão automática após 5 meses: a permanência é determinada pela planilha mais recente. Se ocorrer qualquer erro, a transação é desfeita e a base anterior permanece intacta.
+- Aba **Retorno do SAM**, disponível para **administrador e DEV** (acertador bloqueado com 403 no servidor): permite pesquisar um pacote da base atual e registrar ou corrigir a data (`DD/MM/YYYY`) e o horário (`HH:MM`) em que ele retornou do SAM, sem duplicidade e sem alterar estado, fechamento ou atribuições. O registro acompanha o pacote nas próximas importações e é apagado junto com ele se o pacote sair da planilha.
 - Busca instantânea nas listas, consulta do número enquanto digita e mostrar/ocultar senha.
 
 ## Visual

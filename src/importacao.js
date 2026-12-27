@@ -1,10 +1,6 @@
-const fs = require('node:fs');
-const path = require('node:path');
-const { db, pastaStorage } = require('./db');
+const { db } = require('./db');
 const pacotesMod = require('./pacotes');
 const armazenamento = require('./armazenamento');
-
-const MESES_RETENCAO = 5;
 const TAMANHO_LOTE = 250;
 const COLUNAS = {
   pacote: 'Pac',
@@ -147,6 +143,11 @@ async function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
         VALUES ('planilha_pacotes', ?, ?, ?, ?, 'processando')
       `).run(nomeOriginal, caminhoArquivo, JSON.stringify(cabecalhos), usuarioId);
       importacaoId = Number(info.lastInsertRowid);
+      const historicoAntes = Number(
+        (await db.prepare('SELECT COALESCE(MAX(id), 0) AS n FROM historico').get()).n
+      );
+      const numerosDaPlanilha = new Set();
+      const excluidosAutomaticamente = new Set();
 
       // Referências carregadas uma única vez, em memória.
       const mapaPacotes = new Map();
@@ -174,6 +175,15 @@ async function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
         for (let indice = inicio; indice < fim; indice++) {
           const valores = linhas[indice];
           const numeroLinha = indice + 1;
+
+          // Linha truncada ou com colunas desalinhadas indica interpretação incompleta.
+          if (valores.length !== cabecalhos.length) {
+            throw new Error(
+              `Linha ${numeroLinha} com ${valores.length} coluna(s); esperadas ${cabecalhos.length}. ` +
+              'Planilha com estrutura inesperada; a base anterior foi preservada.'
+            );
+          }
+
           linhasLote.push([importacaoId, numeroLinha, JSON.stringify(valores)]);
 
           const numero = String(valores[iPacote] ?? '').trim();
@@ -202,6 +212,8 @@ async function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
             resumo.ignorados++;
             continue;
           }
+
+          numerosDaPlanilha.add(numero);
 
           const estadoImportado = temConteudo(fechamCaixa)
             ? 'fechado'
@@ -255,6 +267,7 @@ async function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
                 `Pacote ${numero} não foi excluído automaticamente (${motivoAutomatico}) porque possui dados manuais.`]);
             } else if (!excluirPendentes.includes(pacote)) {
               excluirPendentes.push(pacote);
+              excluidosAutomaticamente.add(numero);
               historicoLote.push([null, usuarioId, 'pacote_excluido',
                 `Pacote ${pacote.numero} (${pacote.cd}) excluído permanentemente. Motivo: ${motivoAutomatico}`]);
               excluidoAgora = true;
@@ -348,6 +361,34 @@ async function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
         await inserirLote('importacao_erros', ['importacao_id', 'linha', 'mensagem'], errosLote);
       }
 
+      // Substituição completa: a planilha atual passa a ser a única base operacional.
+      // Acontece dentro da mesma transação; qualquer falha desfaz tudo.
+      const manter = new Set([...numerosDaPlanilha].filter(n => !excluidosAutomaticamente.has(n)));
+      if (manter.size === 0) {
+        throw new Error('A planilha não contém nenhum pacote válido para substituir a base.');
+      }
+      const pacotesAtuais = await db.prepare('SELECT id, numero FROM pacotes').all();
+      const idsRemover = pacotesAtuais.filter(p => !manter.has(p.numero)).map(p => p.id);
+
+      for (let inicio = 0; inicio < idsRemover.length; inicio += 400) {
+        const lote = idsRemover.slice(inicio, inicio + 400);
+        const marcas = lote.map(() => '?').join(',');
+        for (const tabela of ['historico', 'observacoes', 'atribuicoes', 'ocorrencias', 'retornos_sam']) {
+          await db.prepare(`DELETE FROM ${tabela} WHERE pacote_id IN (${marcas})`).run(...lote);
+        }
+        await db.prepare(`DELETE FROM pacotes WHERE id IN (${marcas})`).run(...lote);
+      }
+
+      // Reaponta os pacotes mantidos antes de remover as importações anteriores (FK no PostgreSQL).
+      await db.prepare('UPDATE pacotes SET importacao_id = ? WHERE importacao_id IS NOT NULL AND importacao_id <> ?')
+        .run(importacaoId, importacaoId);
+      await db.prepare('DELETE FROM importacao_linhas WHERE importacao_id <> ?').run(importacaoId);
+      await db.prepare('DELETE FROM importacao_erros WHERE importacao_id <> ?').run(importacaoId);
+      await db.prepare('DELETE FROM ocorrencias WHERE importacao_id <> ?').run(importacaoId);
+      await db.prepare('DELETE FROM importacoes WHERE id <> ?').run(importacaoId);
+      // Apaga todo o histórico operacional anterior, inclusive registros globais.
+      await db.prepare('DELETE FROM historico WHERE id <= ?').run(historicoAntes);
+
       const situacao = resumo.erros > 0 ? 'com_erros' : 'concluido';
       await db.prepare(`
         UPDATE importacoes
@@ -383,31 +424,4 @@ async function processarArquivo(caminhoArquivo, nomeOriginal, usuarioId) {
   }
 }
 
-async function limparAntigos() {
-  const antigos = await db.prepare(`
-    SELECT id, nome_arquivo_original, caminho_arquivo
-      FROM importacoes
-     WHERE criado_em < datetime('now', '-5 months', 'localtime')
-  `).all();
-
-  let removidos = 0;
-
-  for (const importacao of antigos) {
-    await db.transacao(async () => {
-      await db.prepare('DELETE FROM importacao_linhas WHERE importacao_id = ?').run(importacao.id);
-      await db.prepare('DELETE FROM importacao_erros WHERE importacao_id = ?').run(importacao.id);
-      await db.prepare('DELETE FROM ocorrencias WHERE importacao_id = ?').run(importacao.id);
-      await db.prepare('UPDATE pacotes SET importacao_id = NULL WHERE importacao_id = ?').run(importacao.id);
-      await db.prepare('DELETE FROM importacoes WHERE id = ?').run(importacao.id);
-    });
-
-    await armazenamento.apagar(importacao.caminho_arquivo);
-    await registrar(null, null, 'importacao_excluida',
-      `Arquivo ${path.basename(importacao.nome_arquivo_original)} e linhas brutas apagados após 5 meses.`);
-    removidos++;
-  }
-
-  return removidos;
-}
-
-module.exports = { processarArquivo, limparAntigos, ehRotaCd };
+module.exports = { processarArquivo, ehRotaCd };

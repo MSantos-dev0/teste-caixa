@@ -375,15 +375,16 @@ async function renderImportar() {
 
   layout('Importar planilha', SESSAO, `
     <h1>Importar planilha</h1>
-    <p class="subtitulo">Envie o CSV exportado pelo sistema. O arquivo e uma cópia completa das linhas ficam salvos por 5 meses.</p>
+    <p class="subtitulo">Envie o CSV exportado pelo sistema. Cada planilha importada substitui a base operacional anterior.</p>
     <div id="mensagem-importar"></div>
     <section class="cartao cartao-azul">
       <h2>Como o arquivo é tratado</h2>
       <ul>
         <li>Usamos <strong>Pac</strong>, <strong>Rota</strong> (CD), <strong>NumPed</strong>, <strong>Valor</strong>, <strong>Acert Ini</strong> e <strong>Fecham caixa</strong>.</li>
-        <li>Pacotes repetidos são atualizados, sem apagar responsável, observação ou histórico.</li>
+        <li>A nova planilha passa a ser a única base operacional: pacotes ausentes e seus dados vinculados são removidos.</li>
+        <li>Pacotes repetidos são atualizados, preservando responsável, observação e retorno do SAM.</li>
         <li>NumPed = 0 é apagado; rotas sem CD não são importadas.</li>
-        <li>Após 5 meses, arquivo e linhas brutas são apagados. Os pacotes permanecem.</li>
+        <li>Importações, linhas brutas, erros e histórico anterior são substituídos pelos da planilha atual.</li>
       </ul>
     </section>
     <section class="cartao cartao-amarelo">
@@ -479,8 +480,7 @@ async function renderImportar() {
 
       etapa('Importação concluída. Abrindo resumo...');
       const texto = `${resultado.inseridos} inseridos, ${resultado.atualizados} atualizados, ` +
-        `${resultado.ignorados} inalterados, ${resultado.erros} erros. ` +
-        `${resultado.removidos} arquivo(s) antigo(s) limpo(s).`;
+        `${resultado.ignorados} inalterados, ${resultado.erros} erros. Base substituída pela planilha atual.`;
       return irPara(`/app/pages/importar.html?aviso=${encodeURIComponent(texto)}`);
     } catch (erro) {
       caixaMensagem.innerHTML = mensagem('erro', erro.message);
@@ -960,6 +960,96 @@ async function renderMeuPacote() {
   }
 }
 
+async function renderRetornoSam() {
+  if (!['administrador', 'dev'].includes(SESSAO.perfil)) {
+    return paginaErro('Acesso negado', 'Esta área é somente para administradores.', '/app/');
+  }
+
+  layout('Retorno do SAM', SESSAO, `
+    <h1>Retorno do SAM</h1>
+    <p class="subtitulo">Registre a data e o horário em que o pacote retornou do SAM.</p>
+    <div id="mensagem-sam"></div>
+    <section class="cartao cartao-azul">
+      <form id="form-sam-busca">
+        <label for="sam-numero">Número do pacote</label>
+        <input id="sam-numero" name="numero" type="text" required autocomplete="off" placeholder="Ex.: 3153786">
+        <button class="botao primario" type="submit">Pesquisar</button>
+      </form>
+    </section>
+    <section id="sam-resultado" class="cartao cartao-amarelo" hidden>
+      <h2>Pacote encontrado</h2>
+      <div id="sam-dados-pacote" class="grade-info"></div>
+      <form id="form-sam-salvar">
+        <label for="sam-data">Data do retorno</label>
+        <input id="sam-data" name="data" type="text" required placeholder="DD/MM/YYYY" maxlength="10">
+        <label for="sam-hora">Horário do retorno</label>
+        <input id="sam-hora" name="hora" type="text" required placeholder="HH:MM" maxlength="5">
+        <button class="botao primario" type="submit">Salvar retorno</button>
+      </form>
+      <div id="sam-registro"></div>
+    </section>`);
+
+  const msg = document.getElementById('mensagem-sam');
+  const resultado = document.getElementById('sam-resultado');
+  const dadosPacote = document.getElementById('sam-dados-pacote');
+  const registro = document.getElementById('sam-registro');
+  const campoNumero = document.getElementById('sam-numero');
+  const campoData = document.getElementById('sam-data');
+  const campoHora = document.getElementById('sam-hora');
+
+  function mostrarRegistro(retorno) {
+    if (retorno && retorno.data_retorno && retorno.hora_retorno) {
+      registro.innerHTML = mensagem('ok',
+        `Retorno registrado: ${retorno.data_retorno} às ${retorno.hora_retorno}.`);
+    } else {
+      registro.innerHTML = '<p class="ajuda">Nenhum retorno do SAM registrado para este pacote.</p>';
+    }
+  }
+
+  document.getElementById('form-sam-busca').addEventListener('submit', async evento => {
+    evento.preventDefault();
+    msg.innerHTML = '';
+    resultado.hidden = true;
+    try {
+      const resposta = await api('/sam/consultar?numero=' + encodeURIComponent(campoNumero.value.trim()));
+      if (!resposta.encontrado) {
+        msg.innerHTML = mensagem('erro', 'Pacote não encontrado na base atual.');
+        return;
+      }
+      const p = resposta.pacote;
+      dadosPacote.innerHTML = [
+        campoInfo('Pacote', p.numero),
+        campoInfo('CD', p.cd),
+        campoInfo('Situação', seloEstado(p.estado))
+      ].join('');
+      campoData.value = p.data_retorno || '';
+      campoHora.value = p.hora_retorno || '';
+      mostrarRegistro(p);
+      resultado.hidden = false;
+    } catch (erro) {
+      msg.innerHTML = mensagem('erro', erro.message);
+    }
+  });
+
+  document.getElementById('form-sam-salvar').addEventListener('submit', async evento => {
+    evento.preventDefault();
+    msg.innerHTML = '';
+    try {
+      const salvo = await post('/sam/salvar', {
+        numero: campoNumero.value.trim(),
+        data: campoData.value.trim(),
+        hora: campoHora.value.trim(),
+        csrf: CSRF
+      });
+      mostrarRegistro(salvo);
+      msg.innerHTML = mensagem('ok',
+        `Retorno do SAM salvo: ${salvo.data_retorno} às ${salvo.hora_retorno}.`);
+    } catch (erro) {
+      msg.innerHTML = mensagem('erro', erro.message);
+    }
+  });
+}
+
 async function iniciar() {
   try {
     if (pagina === 'login') return await renderLogin();
@@ -978,7 +1068,7 @@ async function iniciar() {
       return irPara('/app/pages/painel.html');
     }
 
-    const paginasAdmin = ['painel', 'pacotes', 'novo-pacote', 'pesquisa', 'acertadores', 'acertador-pacotes', 'importar', 'usuarios', 'pacote'];
+    const paginasAdmin = ['painel', 'pacotes', 'novo-pacote', 'pesquisa', 'acertadores', 'acertador-pacotes', 'importar', 'retorno-sam', 'usuarios', 'pacote'];
     const paginasAcertador = ['meus-pacotes', 'meu-pacote'];
     const ehGestor = ['administrador', 'dev'].includes(dados.perfil);
 
@@ -998,6 +1088,7 @@ async function iniciar() {
       'acertadores': renderAcertadores,
       'acertador-pacotes': renderAcertadorPacotes,
       'importar': renderImportar,
+      'retorno-sam': renderRetornoSam,
       'usuarios': renderUsuarios,
       'pacote': renderPacoteAdmin,
       'meus-pacotes': renderMeusPacotes,

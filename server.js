@@ -10,6 +10,7 @@ const sessaoMod = require('./src/sessao');
 const pacotesMod = require('./src/pacotes');
 const observacoesMod = require('./src/observacoes');
 const importacaoMod = require('./src/importacao');
+const samMod = require('./src/sam');
 const usuariosMod = require('./src/usuarios');
 const views = require('./src/views');
 const estaticos = require('./src/estaticos');
@@ -681,6 +682,27 @@ async function lidar(req, res) {
       });
     }
 
+    // Retorno do SAM: somente administrador e DEV (apiExigirAdmin bloqueia acertador com 403).
+    if (caminho === '/api/sam/consultar' && req.method === 'GET') {
+      const sess = await apiExigirAdmin();
+      if (!sess) return;
+      const numero = String(url.searchParams.get('numero') || '').trim();
+      const pacote = numero ? await samMod.consultar(numero) : null;
+      return json(res, 200, { numero, encontrado: !!pacote, pacote });
+    }
+
+    if (caminho === '/api/sam/salvar' && req.method === 'POST') {
+      const sess = await apiExigirAdmin();
+      if (!sess) return;
+      const dados = await formulario(req);
+      if (!apiCsrf(sess, dados)) return json(res, 403, { erro: 'Sessão expirada.' });
+      const resultado = await samMod.salvar(
+        dados.numero, dados.data, dados.hora, sess.usuario_id
+      );
+      if (!resultado.ok) return json(res, 400, { erro: resultado.erro });
+      return json(res, 200, resultado);
+    }
+
     if (caminho === '/api/blob-token' && req.method === 'POST') {
       const sess = await apiExigirAdmin();
       if (!sess) return;
@@ -743,8 +765,7 @@ async function lidar(req, res) {
       } catch (erro) {
         return json(res, 400, { erro: erro.message });
       }
-      const removidos = await importacaoMod.limparAntigos();
-      return json(res, 200, { ...resultado, removidos });
+      return json(res, 200, resultado);
     }
 
     if (caminho === '/api/importar' && req.method === 'POST') {
@@ -782,8 +803,7 @@ async function lidar(req, res) {
         return json(res, 400, { erro: erro.message });
       }
 
-      const removidos = await importacaoMod.limparAntigos();
-      return json(res, 200, { ...resultado, removidos });
+      return json(res, 200, resultado);
     }
 
     if (caminho === '/api/usuarios' && req.method === 'GET') {
@@ -1019,10 +1039,8 @@ async function lidar(req, res) {
         return enviar(res, 400, views.importarPage(sess, sess.csrf_token, null, erro.message));
       }
 
-      const removidos = await importacaoMod.limparAntigos();
       const aviso = `${resultado.inseridos} inseridos, ${resultado.atualizados} atualizados, ` +
-        `${resultado.ignorados} inalterados, ${resultado.erros} erros. ` +
-        `${removidos} arquivo(s) antigo(s) limpo(s).`;
+        `${resultado.ignorados} inalterados, ${resultado.erros} erros. Base substituída pela planilha atual.`;
 
       return redirecionar(res, '/admin/importar?aviso=' + encodeURIComponent(aviso));
     }
@@ -1546,13 +1564,6 @@ async function lidar(req, res) {
 // Na Vercel, isso será tratado por uma rotina própria na Etapa 2.
 if (require.main === module) {
   (async () => {
-    try {
-      const removidos = await importacaoMod.limparAntigos();
-      if (removidos > 0) console.log(`${removidos} importação(ões) antiga(s) removida(s).`);
-    } catch (erro) {
-      console.error('[ERRO] Limpeza de importações:', erro.message);
-    }
-
     try {
       const naoCd = await pacotesMod.limparPacotesNaoCd();
       if (naoCd > 0) console.log(`${naoCd} pacote(s) sem "CD" na Rota removido(s).`);

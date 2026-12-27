@@ -51,7 +51,8 @@ export function layout(titulo, sessao, conteudo) {
     ['/app/pages/pacotes.html', 'Pacotes'],
     ['/app/pages/pesquisa.html', 'Pesquisar'],
     ['/app/pages/acertadores.html', 'Acertadores'],
-    ['/app/pages/importar.html', 'Importar']
+    ['/app/pages/importar.html', 'Importar'],
+    ['/app/pages/retorno-sam.html', 'Retorno do SAM']
   ];
   const itens = sessao.perfil === 'dev'
     ? [...baseAdmin, ['/app/pages/usuarios.html', 'Usuários']]

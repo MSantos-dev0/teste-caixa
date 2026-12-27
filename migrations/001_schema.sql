@@ -127,6 +127,15 @@ CREATE TABLE IF NOT EXISTS ocorrencias (
   UNIQUE (identificador_origem, importacao_id)
 );
 
+-- Retorno do SAM: um registro por pacote, removido automaticamente com o pacote.
+CREATE TABLE IF NOT EXISTS retornos_sam (
+  pacote_id INTEGER PRIMARY KEY REFERENCES pacotes(id) ON DELETE CASCADE,
+  data_retorno TEXT NOT NULL,
+  hora_retorno TEXT NOT NULL,
+  criado_em TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI:SS'),
+  atualizado_em TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI:SS')
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_atribuicao_ativa ON atribuicoes (pacote_id) WHERE ativo = 1;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_observacao_aberta ON observacoes (pacote_id) WHERE situacao = 'em_aberto';
 CREATE INDEX IF NOT EXISTS idx_pacote_estado ON pacotes (estado);
